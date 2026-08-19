@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "allow": [
+      "Bash(python3 engine/lp.py:*)",
+      "Bash(python3 engine/categories.py:*)",
+      "Bash(python3 scripts/preview_csv.py:*)",
+      "Bash(./scripts/setup.sh)",
+      "Read(//Users/**)",
+      "Write(jobs/**)",
+      "Edit(jobs/**)"
+    ],
+    "deny": [
+      "Read(./.env)",
+      "Read(./.env.local)",
+      "Bash(curl:*)",
+      "Bash(wget:*)"
+    ],
+    "ask": [
+      "Bash(git push:*)"
+    ]
+  }
+}

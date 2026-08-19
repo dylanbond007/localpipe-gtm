@@ -1,0 +1,40 @@
+# ── Secrets ───────────────────────────────────────────────────────────────
+# Your API key lives here. Never commit it.
+.env
+.env.local
+*.key
+
+# ── Run output ────────────────────────────────────────────────────────────
+# Every run writes leads, enriched records and CSVs here. This is your data
+# (and often personal data) — it stays on your machine.
+runs/
+*.jsonl
+
+# Your own job specs. The examples in jobs/examples/ are tracked.
+jobs/*.json
+!jobs/examples/*.json
+!jobs/README.md
+
+# Lead lists you drop in for CSV enrichment
+inbox/*
+!inbox/README.md
+*.csv
+!data/categories.csv
+!jobs/examples/*.csv
+
+# ── Python ────────────────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# ── OS / editor ───────────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+
+# ── Claude Code ───────────────────────────────────────────────────────────
+# Personal permission overrides — yours, not the repo's.
+.claude/settings.local.json
