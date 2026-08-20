@@ -61,8 +61,8 @@ then open the **API** section of the app and create a key. It starts with `lp_`.
 **2. Clone and run setup:**
 
 ```bash
-git clone https://github.com/dylanbond007/localpipe-api-system.git
-cd localpipe-api-system
+git clone https://github.com/dylanbond007/localpipe-gtm.git
+cd localpipe-gtm
 ./scripts/setup.sh
 ```
 
