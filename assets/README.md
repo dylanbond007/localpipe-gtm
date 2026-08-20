@@ -2,12 +2,11 @@
 
 | File | What it is |
 |---|---|
-| `logo.svg` | LocalPipe mark — lime square, black north-east arrow |
+| `logo.png` | LocalPipe mark, 500×500 — lime ground, black north-east arrow |
+| `logo@512.png` | The same mark at 512×512, for favicons and app icons |
 
-**`logo.svg` is a hand-traced recreation**, not an export from the source file. It was rebuilt
-from a raster image because no vector version was published. Replace it with the canonical SVG
-when you have one — the README and docs reference it by path, so dropping in a corrected file
-updates everything at once.
+Both are derived from the official LocalPipe app icon, so the arrow geometry is exact rather
+than redrawn. The colourway is the lime/black variant: ground `#BFFA6F`, arrow `#000000`.
 
-The lime is set to `#BEFA6E`. If the official value differs, change it in `logo.svg` and in the
-badge URLs in [../README.md](../README.md).
+There is no SVG here yet. If you have a vector master, drop it in as `logo.svg` and point the
+README `<img src>` at it — vector will render more crisply at small sizes than the PNG does.
