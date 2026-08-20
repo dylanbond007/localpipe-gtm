@@ -425,20 +425,16 @@ the API adds or renames a field you have the actual payload on disk instead of a
 
 ## Cost ceilings are deliberately pessimistic
 
-`CREDITS_PER_EMAIL`, `CREDITS_PER_PHONE` and `CREDITS_PER_GENERAL_EMAIL` do not come from a
-single authoritative source, because LocalPipe's pricing page, FAQ and API docs disagree with
-each other. The engine resolves this by taking the **highest** figure published anywhere:
+`CREDITS_PER_EMAIL`, `CREDITS_PER_PHONE` and `CREDITS_PER_GENERAL_EMAIL` carry the published
+per-item rates — 2, 10 and 1 respectively, with the Maps scrape free. Override them per-run with
+`LOCALPIPE_CREDITS_EMAIL`, `LOCALPIPE_CREDITS_PHONE` and `LOCALPIPE_CREDITS_GENERAL_EMAIL` if
+your plan bills differently.
 
-| Field | Pricing page | FAQ | API docs | Engine default |
-|---|---|---|---|---|
-| `want_email` (owner email) | 2 | 1 | 2 | **2** |
-| `want_phone` (owner phone) | 10 | 10 | 5 | **10** |
-| `want_general_email` (business email) | 1 | 0.25 | — | **1** |
-
-A cost ceiling that understates spend is worse than useless, so when sources conflict the
-estimate rounds against you. Override per-run with `LOCALPIPE_CREDITS_EMAIL`,
-`LOCALPIPE_CREDITS_PHONE` and `LOCALPIPE_CREDITS_GENERAL_EMAIL` if you know your plan's actual
-rates.
+What matters architecturally is that `build_plan` computes a **ceiling**, not an estimate. It
+assumes every field you asked for is found on every single lead. Credits are only spent on a
+successful find, so real consumption is always lower — on the verified Austin run, roughly 150
+credits against a 600-credit ceiling. A cost figure that understates is worse than useless: it
+is a number you plan against and then blow through.
 
 The same pessimism applies to `general_email_fallback_only`. In practice a fallback-only general
 email is only requested when the owner email misses, so most runs pay it on a minority of leads
@@ -520,24 +516,25 @@ are the properties that matter, in rough order of how much data each one costs y
 
 ---
 
-## Known issue in the current source
+## A guard worth understanding
 
-One guard in `load_job` does not do what its warning claims, and it is worth knowing about until
-it is fixed.
+`load_job` runs two contradiction checks before a job is ever submitted, because both failure
+modes cost money before they become visible.
 
-When `filters.has_website` is `false` and `enrich.require_website` is `true`, the engine detects
-the contradiction and logs:
+**Unknown filter keys are reported, not swallowed.** Only keys in `VALID_FILTERS` are forwarded to
+the API. Anything else — a typo, or a client-side-only field like `is_claimed` — is dropped, and
+every dropped key produces a `!` line in the plan block naming it and, where relevant, pointing at
+the `post_filters` equivalent. Silently discarding a filter is the expensive kind of bug: the
+scrape runs completely unfiltered, returns far more than you asked for, and nothing tells you why.
 
-```
-! has_website:false + enrich.require_website:true would discard EVERY lead — forcing require_website:false
-```
+**`has_website: false` plus `enrich.require_website: true` is self-cancelling.** The first searches
+for businesses with no website; the second discards leads with no website. Together they scrape a
+full market and then throw all of it away at the enrichment stage. `load_job` detects the pair,
+warns, and forces `require_website` to `false` on the merged enrich config that actually runs.
 
-It then sets `job["enrich"]["require_website"] = False` on the caller's original dict — but the
-effective enrichment config is a *copy* made earlier (`enrich = dict(DEFAULT_ENRICH)` followed by
-`enrich.update(...)`), and that copy is assigned over `job["enrich"]` a few lines later. The
-override is discarded; only the warning survives.
+The subtlety in that second guard is which dict gets patched. `enrich` is a merged copy built from
+`DEFAULT_ENRICH` plus the caller's overrides, and that copy is what is assigned to `job["enrich"]`
+at the end of `load_job`. Writing the correction onto the caller's raw dict instead would be
+silently discarded when the merged copy overwrites it — the warning would print and the fix would
+not apply. The correction is applied to `enrich`, the merged copy, for exactly this reason.
 
-**Practical effect:** if you write that combination into a job spec, the plan warns you but
-`phase_enrich_submit` still drops every lead lacking a website — which, in a `has_website: false`
-search, is all of them. Until the assignment order is corrected, treat the warning as an
-instruction: remove `enrich.require_website` from the spec yourself.

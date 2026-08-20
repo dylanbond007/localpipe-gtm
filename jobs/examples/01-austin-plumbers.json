@@ -1,6 +1,6 @@
 {
   "name": "austin-plumbers",
-  "_comment": "The 5-minute starter. One city, 200 leads, owner email with info@ fallback. ~400 credits.",
+  "_comment": "The 5-minute starter. One city, 200 leads, owner email with info@ fallback. 600 credit ceiling.",
   "search": {
     "queries": ["plumbers"],
     "locations": ["Austin, TX"],

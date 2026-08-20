@@ -150,10 +150,9 @@ job in the folder you can launch without doing cost arithmetic first.
 | `want_phone` (owner direct phone) | 10 | no |
 | **Total per lead** | **3** | |
 
-Those are the engine's configured ceiling values. LocalPipe's own published sources disagree with
-each other on the per-field cost, so the engine deliberately uses the highest figure from any
-official source — see [../docs/reference/credits.md](../docs/reference/credits.md). Credits are
-charged only when data is actually found, so the plan block's number is a ceiling, not a bill.
+Those are the published per-item rates — see
+[../docs/reference/credits.md](../docs/reference/credits.md). Credits are spent only when contact
+data is successfully found, so the plan block's number is a ceiling, not a bill.
 
 Worked from a real slice. Filtering a phase-1 census down to one city with `review_count >= 10`
 produced 2,384 rows in a test run:

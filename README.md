@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="https://hebbkx1anhila5yf.public.blob.vercel-storage.com/LocalPipe%20Logo-c0PB0t3lGxT3Nk3aNR9FFC69sHbHR2.png" alt="LocalPipe" height="64">
+<img src="assets/logo.svg" alt="LocalPipe" width="88" height="88">
 
 # LocalPipe GTM Engine
 
@@ -10,10 +10,10 @@ Talk to Claude Code in plain English. It handles the Google Maps search, the cat
 matching, the batching, the rate limits, the pagination, the retries and the enrichment —
 then hands you a CSV.
 
-[![Setup: 2 minutes](https://img.shields.io/badge/setup-2%20minutes-467C46)](#quickstart)
-[![Dependencies: none](https://img.shields.io/badge/dependencies-none-467C46)](#requirements)
-[![Python 3.8+](https://img.shields.io/badge/python-3.8%2B-467C46)](#requirements)
-[![Docs](https://img.shields.io/badge/docs-localpipe.io-467C46)](https://www.localpipe.io)
+[![Setup: 2 minutes](https://img.shields.io/badge/setup-2%20minutes-BEFA6E)](#quickstart)
+[![Dependencies: none](https://img.shields.io/badge/dependencies-none-BEFA6E)](#requirements)
+[![Python 3.8+](https://img.shields.io/badge/python-3.8%2B-BEFA6E)](#requirements)
+[![Docs](https://img.shields.io/badge/docs-localpipe.io-BEFA6E)](https://www.localpipe.io)
 
 *There is no Apollo for local. Until now.*
 
@@ -56,7 +56,7 @@ No JSON. No curl. No thinking about batch sizes.
 ## Quickstart
 
 **1. Get a LocalPipe account and API key** — [sign up here](https://app.localpipe.io/auth?mode=signup),
-then open your [dashboard](https://app.localpipe.io/) and create an API key. It starts with `lp_`.
+then open the **API** section of the app and create a key. It starts with `lp_`.
 
 **2. Clone and run setup:**
 
@@ -193,16 +193,22 @@ MAX CREDITS  600  @ 3 credits/lead — ceiling, not a bill;
              credits are only charged when data is actually found.
 ```
 
-Claude auto-runs jobs under 1,000 credits and asks first above that. See
-[docs/reference/credits.md](docs/reference/credits.md) for per-field costs and
-[localpipe.io](https://www.localpipe.io) for current plans.
+| Field | Credits |
+|---|---:|
+| Owner email (verified) | 2 |
+| Business email (`info@`) | 1 |
+| Owner direct phone | 10 |
+| Google Maps search | free |
+
+Claude auto-runs jobs under 1,000 credits and asks first above that.
+[Full cost reference](docs/reference/credits.md).
 
 ---
 
 ## Requirements
 
 - **Python 3.8+** — no `pip install`, no virtualenv, no dependencies. Standard library only.
-- **A LocalPipe API key** — [sign up](https://app.localpipe.io/auth?mode=signup)
+- **A LocalPipe API key** — [sign up](https://app.localpipe.io/auth?mode=signup), then the **API** section of the app
 - **Claude Code** *(optional)* — the CLI works fine on its own, but the plain-English workflow
   is the point. [Install it here](https://claude.com/claude-code).
 

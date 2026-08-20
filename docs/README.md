@@ -24,8 +24,8 @@ Complete and dry, for looking things up:
 
 - **[Job spec](reference/job-spec.md)** — every field, type, default and interaction.
 - **[CLI](reference/cli.md)** — every command, the run directory layout, every CSV column.
-- **[Credits](reference/credits.md)** — what each field costs, and why LocalPipe's own published
-  rates disagree with each other.
+- **[Credits](reference/credits.md)** — what each field costs, and how the ceiling is
+  calculated.
 
 ## Explanation
 

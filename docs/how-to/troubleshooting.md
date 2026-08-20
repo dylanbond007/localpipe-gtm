@@ -94,7 +94,7 @@ anything. The first 401 sets an abort flag that every worker thread checks, so t
 the first failure. The count in the error (`0 accepted / 1847 attempted`) tells you exactly how
 much got through before the stop.
 
-**Fix.** Generate a fresh key in the [dashboard](https://app.localpipe.io/) under API Keys, put it
+**Fix.** Generate a fresh key in the [app](https://app.localpipe.io/) under **API**, put it
 in `.env`, confirm with the zero-cost probe, then resume:
 
 ```bash

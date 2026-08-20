@@ -75,14 +75,11 @@ the scrape asks for businesses with no website, then `require_website` drops eve
 no website, and what survives is nothing. You will have paid nothing in credits — enrichment
 never fires — but you will have burned the entire scrape and produced an empty CSV that looks
 like a market with no prospects in it. The engine does try to catch this: `load_job` detects the
-contradiction and prints `! has_website:false + enrich.require_website:true would discard EVERY
-lead — forcing require_website:false` in the plan block. **In the current engine that warning
-prints but the correction does not actually take effect** — `load_job` writes the fix onto the raw
-job dict and then overwrites `job["enrich"]` with a merged copy built before the fix, so the
-effective value stays `true` and `phase_enrich_submit` still drops every lead. Do not rely on the
-guard. Write `"require_website": false` yourself, or omit the key entirely (the default in
-`DEFAULT_ENRICH` is already `false`). If you ever see that `!` line in your plan block, treat it
-as a hard error and fix the spec before running.
+contradiction, prints `! has_website:false + enrich.require_website:true would discard EVERY
+lead — forcing require_website:false` in the plan block, and overrides the value so the run does
+what you meant. Good practice is still to write `"require_website": false` yourself, or omit the
+key entirely — the default in `DEFAULT_ENRICH` is already `false`. If you see that `!` line, your
+spec contradicted itself and is worth re-reading even though the engine recovered.
 
 **`post_filters.require_phone: true`** keeps only leads with a listed business number. In a
 segment with no website, the phone line is frequently the only channel that exists at all, so a

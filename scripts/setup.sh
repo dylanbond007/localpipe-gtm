@@ -56,7 +56,7 @@ else
   say "  ${bold}You need a LocalPipe API key.${off}  It takes about a minute:"
   say ""
   say "    1. Go to  ${bold}https://localpipe.io${off}  and create an account"
-  say "    2. Open the ${bold}Dashboard${off} → ${bold}API Keys${off}"
+  say "    2. Open the ${bold}API${off} section"
   say "    3. Create a key and copy it (it starts with ${dim}lp_${off})"
   say ""
   if [ -t 0 ]; then

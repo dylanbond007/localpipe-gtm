@@ -172,7 +172,7 @@ survivor line in `run.log`:
 ```
 
 The rates behind this arithmetic are the engine's configured ceiling values, and LocalPipe's own
-published sources disagree with each other — see [../docs/reference/credits.md](../docs/reference/credits.md)
+credits are spent only on a successful find — see [../docs/reference/credits.md](../docs/reference/credits.md)
 for the full table and how to override them for your plan.
 
 ## Running it

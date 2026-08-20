@@ -51,8 +51,8 @@ larger, unfiltered list:
 ```
 
 Credit rates come from constants in `engine/lp.py`: 2 credits for `want_email`, 10 for
-`want_phone`, 1 for `want_general_email`. LocalPipe's own published sources disagree with each
-other on the phone and business-email numbers, so the engine deliberately uses the highest figure
+`want_phone`, 1 for `want_general_email` — the published per-item rates. The ceiling assumes
+every field is found on every lead, which never happens, so the printed figure
 from any official source — a ceiling that understates is worse than useless. If your plan bills at
 a different rate, override the constants rather than doing mental arithmetic:
 

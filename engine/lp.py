@@ -62,13 +62,13 @@ SCRAPE_POLL_INTERVAL = 15      # seconds between scrape status polls
 STALL_WARN_SECONDS = 1200      # log a "still holding" note; never exit on a timer
 MAX_RETRIES = 8
 
-# Credit costs. LocalPipe's published sources disagree with each other, so these use the
-# HIGHEST figure from any official source — a cost CEILING should never understate spend.
-#                        pricing page   FAQ      API docs   -> used here
-#   owner email                2         1          2            2
-#   owner phone               10        10          5           10
-#   business email             1         0.25       -            1
-# See docs/reference/credits.md. Override per-run with LOCALPIPE_CREDITS_* env vars.
+# Credit costs, per the pricing section at localpipe.io:
+#   owner email (want_email)          2 credits
+#   owner phone (want_phone)         10 credits
+#   business email (want_general)     1 credit
+#   Google Maps scraping              free
+# Credits are spent only when contact data is successfully found, so MAX CREDITS is a
+# ceiling rather than a bill. Override with LOCALPIPE_CREDITS_* env vars if your plan differs.
 CREDITS_PER_EMAIL = int(os.environ.get("LOCALPIPE_CREDITS_EMAIL", 2))
 CREDITS_PER_PHONE = int(os.environ.get("LOCALPIPE_CREDITS_PHONE", 10))
 CREDITS_PER_GENERAL_EMAIL = int(os.environ.get("LOCALPIPE_CREDITS_GENERAL_EMAIL", 1))
@@ -1360,7 +1360,7 @@ def cmd_check(args):
         print(f"{BAD}api key      not found")
         failures.append(
             "Add your key:  cp .env.example .env  then paste your lp_... key into .env\n"
-            "       Get one at https://localpipe.io → Dashboard → API Keys")
+            "       Get one at https://localpipe.io → the API section of the app")
 
     # 4. TLS trust store
     store = ("system store" if ssl.create_default_context().cert_store_stats().get("x509_ca")
@@ -1389,7 +1389,7 @@ def cmd_check(args):
             print(f"{BAD}key valid    HTTP 401 — key is invalid or has been deactivated")
             failures.append(
                 "Your API key was rejected. Generate a fresh one at\n"
-                "       https://localpipe.io → Dashboard → API Keys, then update .env")
+                "       https://localpipe.io → the API section of the app, then update .env")
         elif status == 402:
             print(f"{BAD}key valid    HTTP 402 — out of credits")
             failures.append("Account is out of credits. Top up at https://localpipe.io")

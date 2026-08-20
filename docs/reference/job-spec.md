@@ -189,10 +189,9 @@ delete 100% of the run after the scrape has already happened. `load_job` detects
     — forcing require_website:false
 ```
 
-**Do not rely on the override.** The warning is correct, but the value written back is overwritten
-a few lines later by the merged enrich block, so `require_website` stays `true` in the job that
-actually runs (see [Known discrepancies](#known-discrepancies)). Treat the warning as an error and
-fix the spec.
+The override takes effect — `require_website` is forced to `false` in the job that actually runs,
+so the scrape is not wasted. Still worth fixing the spec: the warning means it contradicted
+itself, and relying on a rescue is a bad habit.
 
 ---
 
@@ -299,7 +298,7 @@ exists alone, or `None` when neither does — Find ALL with no cap is genuinely 
 plan prints `unbounded` rather than a number.
 
 Two deliberate conservatisms: the ceiling assumes every lead falls back to a business email even
-when `general_email_fallback_only` is `true`, and the per-field costs use the highest figure
+when `general_email_fallback_only` is `true`, and the per-field costs use the published rate
 published by any official LocalPipe source. It is a ceiling, not a bill — **credits are charged
 only when data is actually found**, and scraping is free on all plans. The ceiling also cannot
 account for `require_website` or `post_filters`, since neither is knowable until the scrape has
@@ -568,18 +567,14 @@ What the engine checks, and what it does not.
 
 ---
 
-## Known discrepancies
+## Two interactions worth knowing
 
-Documented here rather than hidden, because both affect what a spec actually does.
+**`has_website: false` forces `require_website: false`.** These two settings are exact opposites:
+one searches for businesses without a website, the other discards leads that have no website.
+Together they would delete the entire list *after* the scrape had already run. `load_job` detects
+the contradiction, prints a `!` warning in the plan block, and overrides `require_website` to
+`false` so the run does what you meant.
 
-**`require_website` is not really forced off.** When `filters.has_website` is `false` and
-`enrich.require_website` is `true`, `load_job` prints the "forcing require_website:false" warning
-and writes `false` into the raw enrich dict — but the merged enrich block was built from that dict
-a few lines earlier, and it replaces the raw dict afterwards. The end result is that
-`require_website` stays `true` and the run does discard every lead at the enrichment stage. Fix the
-spec when you see the warning; do not rely on the engine to fix it for you.
-
-**`want_phone` is priced at 10 credits.** LocalPipe's pricing page and FAQ both say 10; the API
-docs say 5. The engine uses 10 so a ceiling never understates.
-The engine's `CREDITS_PER_PHONE` is `10`, chosen as the highest figure published by any official
-LocalPipe source, so plan ceilings are computed at 10. The plan block is the number to trust.
+**`want_phone` is 10 credits** — five times an owner email, and the dominant term in the ceiling
+of any job it is enabled for. It defaults to `false` for that reason. See
+[credits.md](credits.md).

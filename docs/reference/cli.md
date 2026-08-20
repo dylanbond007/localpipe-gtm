@@ -64,7 +64,7 @@ all three miss, the command exits 1 and tells you to re-clone.
 
 `LOCALPIPE_CREDITS_*` feed the `MAX CREDITS` ceiling that `plan` prints. They have no effect on
 what LocalPipe actually bills you. Raise them if you want a more conservative ceiling; the defaults
-are already the highest figure published in any official LocalPipe source, chosen deliberately so
+are the published per-item rates, and the ceiling assumes a 100% hit rate so
 the ceiling never understates spend. See [credits.md](credits.md).
 
 All three are parsed with `int()`, so a fractional override such as `0.25` raises a `ValueError`

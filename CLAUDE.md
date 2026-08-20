@@ -118,10 +118,9 @@ Any CSV with a business-name column works. Headers are auto-mapped (`Business Na
 | `want_phone` (owner direct) | **10** | The expensive one. Only when they ask. |
 | Google Maps scraping | **free** | Census a market for nothing. |
 
-Credits are charged **only when data is found**, so the plan block's `MAX CREDITS` is a ceiling,
-not a bill. LocalPipe's own published rates disagree across their pricing page, FAQ and API docs —
-the engine deliberately uses the highest figure so estimates never understate. See
-[docs/reference/credits.md](docs/reference/credits.md).
+These are the published rates from [localpipe.io](https://www.localpipe.io). Credits are spent
+**only when contact data is successfully found**, so the plan block's `MAX CREDITS` is a ceiling,
+not a bill. See [docs/reference/credits.md](docs/reference/credits.md).
 
 ## Hard rules
 

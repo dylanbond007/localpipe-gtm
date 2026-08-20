@@ -28,7 +28,7 @@ You need three things:
 | | |
 |---|---|
 | Python 3.8 or newer | Already on macOS and most Linux systems. There is nothing to `pip install` — the engine is standard library only. |
-| A LocalPipe API key | [Sign up](https://app.localpipe.io/auth?mode=signup), then Dashboard → API Keys. It starts with `lp_`. |
+| A LocalPipe API key | [Sign up](https://app.localpipe.io/auth?mode=signup), then the API section of the app. It starts with `lp_`. |
 | This repo, cloned | `git clone`, then `cd` into it. |
 
 Run every command in this tutorial from the repo root — the folder that contains `engine/`,
@@ -114,7 +114,7 @@ cat jobs/examples/01-austin-plumbers.json
 ```json
 {
   "name": "austin-plumbers",
-  "_comment": "The 5-minute starter. One city, 200 leads, owner email with info@ fallback. ~400 credits.",
+  "_comment": "The 5-minute starter. One city, 200 leads, owner email with info@ fallback. 600 credit ceiling.",
   "search": {
     "queries": ["plumbers"],
     "locations": ["Austin, TX"],
@@ -279,7 +279,7 @@ What you are actually charged is driven by what is found. On the verified run of
 owner emails and 54 business emails were found, so the real spend was nowhere near 600.
 
 The engine also uses the **highest** published figure for each credit cost whenever LocalPipe's
-own pricing page, FAQ and API docs disagree with each other — the same pessimism, applied to the
+published rates, assuming every field is found on every lead — the same pessimism, applied to the
 per-field rates. [docs/reference/credits.md](../reference/credits.md) shows the full table and
 where the numbers came from.
 

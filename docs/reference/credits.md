@@ -17,35 +17,60 @@ Related: [job spec reference](job-spec.md) · [CLI reference](cli.md) ·
 
 ---
 
-## The published rates disagree with each other
+## The rates
 
-This is the most important thing on the page, so it goes first rather than in a footnote.
+These are the per-item credit costs published in the pricing section at
+[localpipe.io](https://www.localpipe.io), and they are what the engine estimates with:
 
-LocalPipe publishes credit costs in at least three places, and those places do not agree. As of
-this writing:
+| Field | Returns | Credits |
+|---|---|---:|
+| `want_email` | `owner_email` — the decision maker's verified personal address | **2** |
+| `want_general_email` | `business_email` — the generic `info@` / `contact@` mailbox | **1** |
+| `want_phone` | `owner_phone` — the owner's direct number | **10** |
+| Google Maps search | the scrape itself | **free** |
 
-| Field | Pricing page | FAQ | API docs | **Engine uses** |
-|---|---:|---:|---:|---:|
-| Owner email (`want_email` → `owner_email`) | 2 | 1 | 2 | **2** |
-| Owner phone (`want_phone` → `owner_phone`) | 10 | 10 | 5 | **10** |
-| Business email (`want_general_email` → `business_email`) | 1 | 0.25 | not listed | **1** |
+Two things follow from this table, and both matter more than the numbers themselves.
 
-The spread is not cosmetic. On a 1,000-lead job asking for owner email plus a business-email
-fallback, the pricing-page reading gives a 3,000-credit ceiling and the FAQ reading gives 1,250 —
-a 2.4× difference on the same job spec. On a job with phones on, the API-docs figure of 5 halves
-the dominant term.
+**Phones dominate any job they are switched on for.** At 10 credits, a phone costs five times an
+owner email. A 1,000-lead job with email and a business-email fallback has a 3,000-credit ceiling;
+switch phones on and it becomes 13,000. That is the single biggest cost decision in a job spec,
+which is why `want_phone` defaults to `false` and why the agent is instructed to call the cost out
+explicitly whenever someone asks for phone numbers.
 
-**The engine deliberately takes the highest figure from any official source.** A cost ceiling that
-understates is worse than no ceiling at all: it produces a number you plan against and then blow
-through. Taking the maximum means the printed ceiling is conservative by construction — your actual
-bill should come in at or below it under every published reading, not just the one that happened to
-be picked.
+**Scraping is free, so exploring a market costs nothing.** You can run a Find-ALL sweep across an
+entire metro with `"enrich": { "enabled": false }` and pay zero credits for a complete census of
+every business, their ratings, review counts, websites and coordinates. Enrichment is the only
+paid step. The [two-phase pattern](../../playbooks/territory-mapping.md) builds on exactly this.
 
-This is a documented choice, not a claim about which source is correct. We do not know which figure
-your plan actually bills at. **Confirm the rates for your own plan on
-[localpipe.io](https://www.localpipe.io) and against your dashboard's usage log before you rely on
-these estimates for budgeting.** If you find they differ, override them — see
-[Overriding the rates](#overriding-the-rates).
+## Ceilings, not bills
+
+Credits are spent **only when contact data is successfully found**. A lead whose owner email
+cannot be discovered does not cost you the 2 credits.
+
+`MAX CREDITS` in the plan block is therefore a worst-case ceiling that assumes a 100% hit rate on
+every field you asked for — which never happens. Real spend lands below it, often well below.
+
+The ceiling is also pessimistic in a second way: `general_email_fallback_only` means the business
+email is only sought when the owner email misses, so most runs pay it on a minority of leads. The
+plan block still counts it for every lead, because a ceiling that understates is worse than no
+ceiling at all.
+
+Measured against the verified Austin run — 200 leads, owner email plus business-email fallback,
+600-credit ceiling — 48 owner emails and 54 business emails were actually found, so real
+consumption was roughly 150 credits against a 600 ceiling.
+
+## Overriding the rates
+
+If your plan bills at different rates, point the estimator at the real numbers:
+
+```bash
+LOCALPIPE_CREDITS_EMAIL=2 LOCALPIPE_CREDITS_PHONE=10 \
+  python3 engine/lp.py plan jobs/my-job.json
+```
+
+The engine estimates; it does not bill. Confirm current rates on
+[localpipe.io](https://www.localpipe.io) and against your usage log in the app before relying on
+these figures for budgeting.
 
 The constants live at the top of `engine/lp.py` with the same table in a comment:
 
@@ -324,7 +349,7 @@ LOCALPIPE_CREDITS_PHONE=5 python3 engine/lp.py plan jobs/medspa-managers.json
 Set them on `run` as well as `plan` if you want the run directory's `plan.json` to record the same
 figures — the ceiling is recomputed at launch, not copied from your earlier `plan` call.
 
-**Integers only.** All three are parsed with `int()`, so the FAQ's 0.25 for business email cannot be
+**Integers only.** All three are parsed with `int()`, so a fractional rate cannot be
 expressed:
 
 ```
@@ -386,7 +411,7 @@ python3 scripts/preview_csv.py runs/<run>/results.csv
 ```
 
 That prints hit counts per column. Multiply them by your plan's real rates and compare against the
-usage log in your [dashboard](https://app.localpipe.io/). If the two disagree, your rates are not
+usage log in the [app](https://app.localpipe.io/). If the two differ, your rates are not
 the ones in the table above, and the environment variables are how you fix the estimator.
 
 Two situations where a cancelled run still costs money:
@@ -408,7 +433,7 @@ Two situations where a cancelled run still costs money:
 |---|---|
 | Scraping is free on all plans | LocalPipe-published |
 | Credits are charged only when data is found | LocalPipe-published |
-| Owner email 2 / owner phone 10 / business email 1 | Highest figure from LocalPipe's disagreeing sources; **the engine's assumption, not a verified rate** |
+| Owner email 2 / owner phone 10 / business email 1 | Published per-item rates from the pricing section at localpipe.io |
 | `MAX CREDITS` = billable leads × credits per lead | Verified from `engine/lp.py` |
 | Real spend lands well below the ceiling | Observed on our runs; depends entirely on hit rate |
 | Owner names draw from a plan allotment, not credits | True on subscription plans as we understand them; **confirm against your own plan** |
