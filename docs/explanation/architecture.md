@@ -165,8 +165,8 @@ learn that a third of your list was never submitted.
 The engine handles this in two layers, both inside `post`:
 
 **Prevention.** `RateLimiter` enforces a global minimum interval between submissions across
-every thread in the process. `RATE_LIMIT_PER_MIN` is 460 against a documented hard ceiling of
-500 — the headroom is deliberate, because the ceiling is enforced server-side against a clock
+every thread in the process. `RATE_LIMIT_PER_MIN` is 900 against a documented hard ceiling of
+1000 — the headroom is deliberate, because the ceiling is enforced server-side against a clock
 you do not control. `SUBMIT_CONCURRENCY` is 8, but concurrency only affects how requests overlap
 in flight; the limiter is what governs the rate. In the 10,027-row bulk enrichment run this repo
 measured, 4,613 submissions were accepted at roughly 450 requests per minute with a 100%
@@ -204,20 +204,24 @@ requests  = [{"query": qb, "location": lb} for qb in q_batches for lb in l_batch
 ```
 
 Seven keywords across sixty cities is 420 pairs. A `for city in cities` loop sends 420 requests
-and, at 460 per minute, spends most of a minute doing it while generating 420 opportunities to
+and, at 900 per minute, spends about half a minute doing it while generating 420 opportunities to
 hit the rate limit. The engine sends **six**. This is why hard rule 1 in
 [`CLAUDE.md`](../../CLAUDE.md) is "never loop cities or keywords."
 
-The arithmetic that surprises people is `limit`. **It is per pair, not per run.**
+The arithmetic that surprises people is `limit`. **It is a total cap per `/maps-search` task,
+shared across the pairs in that request** — the API returns `limit_scope: "task"`. Because the
+engine sends one request per keyword under an integer limit, the sizing formula is
+`expected_max = requests × limit`, and locations (batched up to 25 per request, sharing the
+budget) do not multiply the ceiling:
 
-| Queries | Locations | `limit` | Pairs | Ceiling |
+| Queries | Locations | `limit` | Requests | Ceiling |
 |---|---|---|---|---|
 | 1 | 1 | 200 | 1 | 200 leads |
-| 3 | 10 | 300 | 30 | 9,000 leads |
-| 5 | 10 | 300 | 50 | 15,000 leads |
-| 5 | 25 | `"all"` | 125 | unbounded |
+| 3 | 10 | 300 | 3 | 900 leads |
+| 5 | 10 | 300 | 5 | 1,500 leads |
+| 5 | 25 | `"all"` | 1 | unbounded |
 
-`build_plan` computes `max_leads = pairs × per_pair` and multiplies by `credits_per_lead` to get
+`build_plan` computes `max_leads = requests × limit` and multiplies by `credits_per_lead` to get
 `max_credits`, which `print_plan` renders as the `MAX CREDITS` line. Under Find ALL mode
 `max_leads` is `None` and the plan honestly prints `unbounded (Find ALL + enrich)` rather than
 inventing a number. That is exactly the case where a human should look before launching, and
@@ -489,7 +493,7 @@ are the properties that matter, in rough order of how much data each one costs y
 2. **Never put a timeout on a poll loop.** Exit on terminal status only. Treat unrecognized
    statuses as per-record, not per-run.
 3. **Retry every 429.** Assume the record was never accepted, because it wasn't. Throttle below
-   the 500/min ceiling so you rarely need the retry.
+   the 1000/min ceiling so you rarely need the retry.
 4. **Batch the arrays.** 5 queries × 25 locations per `/maps-search`. Never loop cities.
 5. **Paginate `/get-scrape-results`** until `pagination.has_more` is false. If the field is
    absent, infer from a full page: `len(rows) >= limit`.

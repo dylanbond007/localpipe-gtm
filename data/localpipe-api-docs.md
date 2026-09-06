@@ -28,6 +28,7 @@ Enriches a single business with owner/decision-maker contact information. All re
 | business_name | string | Yes | The name of the business |
 | business_website | string | No | The business website (with or without https://). If omitted, the system uses Google Search with the business name and location to find the owner. |
 | business_location | string | No | City/state of the business (e.g. "Chicago, IL"). Improves accuracy for multi-location businesses. |
+| want_name | boolean | No | Whether to find the owner/decision-maker name (default: true). Aliases: `want_owner_name`, `find_owner_name`. Set to `false` for business-email-only runs: name discovery is skipped, no name charge is applied, and `want_email` (owner email) is forced off since owner emails require a name. |
 | want_email | boolean | No | Whether to find email (default: true, costs 2 credit) |
 | want_phone | boolean | No | Whether to find phone (default: false, costs 5 credits) |
 | want_general_email | boolean | No | Whether to find general business email (default: false). General emails are info@, contact@, hello@, etc. |
@@ -48,12 +49,37 @@ const response = await fetch("https://uunrlffonnvmbsstkpze.supabase.co/functions
     business_name: "Acme Corporation",
     business_website: "acme.com",
     business_location: "Chicago, IL",
+    want_name: true,
     want_email: true,
     want_phone: false,
     want_general_email: true,
     general_email_fallback_only: false,
     decision_maker_title: "Marketing Manager",
     owner_name: "Jane Doe", // optional — skip name discovery and use this name
+    clay_row_id: "row_abc123",
+    callback_url: "https://your-webhook-url.com/callback"
+  })
+});
+```
+
+#### Business-email-only example (skip name discovery)
+
+Use this when you already have the owner's name or only need a general business email — no owner-name credit is charged and owner-email discovery is disabled automatically.
+
+```javascript
+const response = await fetch("https://uunrlffonnvmbsstkpze.supabase.co/functions/v1/enrich", {
+  method: "POST",
+  headers: {
+    "Content-Type": "application/json",
+    "x-api-key": "YOUR_API_KEY"
+  },
+  body: JSON.stringify({
+    business_name: "Acme Corporation",
+    business_website: "acme.com",
+    business_location: "Chicago, IL",
+    want_name: false,
+    want_email: false,
+    want_general_email: true,
     clay_row_id: "row_abc123",
     callback_url: "https://your-webhook-url.com/callback"
   })
@@ -216,18 +242,41 @@ curl -X POST "https://uunrlffonnvmbsstkpze.supabase.co/functions/v1/cancel-enric
 
 Search Google Maps for businesses by keyword and location. Returns business names, phone numbers, addresses, ratings, websites, and more. All requests are **asynchronous** — returns a `task_id` immediately.
 
-> ### ⚡ BATCH IN ONE REQUEST — NEVER LOOP CITIES OR KEYWORDS
+> ### ⚡ BATCH YOUR LOCATIONS — ALWAYS
 >
-> **`query` and `location` both accept arrays.** A single `/maps-search` call fans out across **up to 5 keywords × 25 locations = 125 parallel searches** server-side, all returned under **one `task_id`**.
+> **Never loop cities.** `/maps-search` accepts an array of **up to 25 locations** in one call and fans them out in parallel under one `task_id`. This is MUCH faster, uses one rate-limit slot, and avoids dropped cities. Submitting one request per city is the #1 cause of incomplete data and rate-limit exhaustion.
 >
-> **This is the only correct way to run bulk scrapes.** Submitting one request per city or per keyword is the #1 cause of incomplete data, rate-limit exhaustion, and dropped cities.
->
-> - ✅ **Correct (one request):** `{ "query": ["plumber","hvac contractor","electrician","roofer","painter"], "location": ["Austin, TX","Dallas, TX","Houston, TX","San Antonio, TX","Fort Worth, TX","El Paso, TX","Arlington, TX","Corpus Christi, TX","Plano, TX","Lubbock, TX"], "limit": 300 }` — 5 keywords × 10 locations = 50 parallel searches, one task_id, one poll loop, up to 15,000 leads.
-> - ❌ **Wrong (what AI agents keep doing):** a `for city in cities; do curl .../maps-search -d '{"query":"plumber","location":"'$city'","limit":N}'; done` loop. This serializes work, multiplies your rate-limit consumption, fragments results across N task_ids you then have to poll separately, and almost always drops cities on shell timeout.
-> - ❌ **Also wrong:** sending one request per keyword for the same location list. Pass all keywords as the `query` array in the same call.
-> - If you genuinely need >5 keywords or >25 locations, split into the **minimum** number of batched requests (e.g. 60 cities → 3 requests of 20, not 60 requests of 1) and submit them through the `drain_queue` pattern in the Agent Mode section — never one-by-one from tool calls.
+> - ✅ **Correct:** `{ "query": "plumber", "location": ["Austin, TX","Dallas, TX","Houston, TX","San Antonio, TX"], "limit": 500 }`
+> - ❌ **Wrong:** `for city in cities; do curl .../maps-search -d '{"query":"plumber","location":"'$city'"}'; done`
+> - More than 25 locations? Split into the **minimum** number of batched requests (60 cities → 3 requests of 20, not 60 requests of 1) and submit them through the `drain_queue` pattern in the Agent Mode section.
 
-**Exact Category Matching:** Your `query` is matched against Google Maps' official business category taxonomy (e.g. "Plumber", "Dentist", "HVAC Contractor"). When a match is found, results are filtered to only include businesses with that exact category — eliminating irrelevant results. Each result includes a `matched_category` field showing which category it matched. If no exact category match is found, results are returned based on keyword relevance.
+> ### ⚠️ BATCHING KEYWORDS DEPENDS ON `limit`
+>
+> `limit` is a **total cap for the whole task**, shared across every keyword. So batching keywords is only free when there is no fixed budget to share.
+>
+> | Your `limit` | What to do with keywords | Why |
+> |---|---|---|
+> | `"all"` / `null` (Find ALL) | **Batch freely** — up to 5 keywords in one `query` array | No budget to split; every keyword is exhausted independently |
+> | Integer (e.g. `500`) | **One request per keyword** | The integer budget is consumed globally in keyword order — later keywords can finish with zero rows |
+> | Integer, but you accept skew | Batch, then check `sub_query_breakdown` | Acceptable only for exploratory sampling, never for coverage |
+>
+> With an integer `limit`, results are filled in the order keywords are submitted. A batched request of 5 keywords and `limit: 500` can legitimately return 500 rows of keyword #1 and nothing for keywords #2-5. That is truncation, not an empty market.
+
+### Sizing `limit`
+
+`expected_max = number_of_requests × limit`
+
+Splitting keywords **raises** your ceiling — it is the throughput move, not a concession:
+
+| Shape | Ceiling |
+|---|---|
+| 1 request, `["plumber","roofer"]`, `limit: 500` | 500 leads total |
+| 2 requests, one per keyword, `limit: 500` each | 1,000 leads (500 guaranteed per keyword) |
+
+If you want N results per keyword with an integer limit, either send one request per keyword with `limit: N`, or send one batched request with `limit: N × keyword_count` and accept uneven distribution.
+
+
+**Exact Category Matching:** Your `query` is matched against Google Maps' official business category taxonomy (e.g. "Plumber", "Dentist", "HVAC Contractor"). When a match is found, results are filtered to only include businesses with that exact category — eliminating irrelevant results. Each result includes a `matched_category` field showing which category it matched. If no exact category match is found, results are returned based on keyword relevance. **Custom keywords are still possible** — queries that don't match Google's taxonomy are accepted and run as relevance searches, but they will not populate `matched_category`.
 
 ### Request Fields
 
@@ -235,7 +284,7 @@ Search Google Maps for businesses by keyword and location. Returns business name
 |-------|------|----------|-------------|
 | query | string or string[] | Yes | Business type/keyword(s). **Pass as an array to batch up to 5 keywords in ONE request** instead of looping — e.g. `["plumbers","hvac contractor","electrician"]`. Matched against Google Maps category taxonomy for exact filtering. |
 | location | string or string[] | Yes | City names, state names, country names, US ZIP codes, or UK postcodes. **Pass as an array to batch up to 25 locations in ONE request** instead of looping — e.g. `["Austin, TX","Dallas, TX","Houston, TX"]`. Do NOT submit one request per city. |
-| limit | integer \| "all" \| null | No | Maximum results **per (query × location) pair**. Default: 100, max: 10,000. **Pass `"all"` (or `null`) to enable Find ALL mode** — the scrape will pull every result Google returns for each pair, no 100-lead cap. Recommended whenever you don't have a specific budget in mind (Novum-style systematic sweeps, geographic coverage jobs, "give me everything in these 20 suburbs" workflows). ⚠️ **`limit` is a per-pair cap, not a total cap.** 5 queries × 10 locations with `limit: 400` → up to 20,000 leads, not 400. |
+| limit | integer \| "all" \| null | No | Maximum results **for the whole task**. Default: 100, max: 10,000. ⚠️ **`limit` is a total cap, not a per-pair cap** — the budget applies to the job as a whole and is never split per (query × location) pair. 5 queries × 10 locations with `limit: 400` → up to 400 leads in total, not 400 each. ⚠️ **With multiple keywords, the budget is consumed in keyword order**, so later keywords can return zero rows; send one request per keyword when you need a guaranteed count for each. **Pass `"all"` (or `null`) for Find ALL mode** — no shared budget, so keywords can be batched freely. |
 | filters | object | No | Filter results (see Filter Options below) |
 | callback_url | string | No | Webhook URL for result delivery when search completes |
 
@@ -312,9 +361,14 @@ const response = await fetch("https://uunrlffonnvmbsstkpze.supabase.co/functions
 
 > ⚠️ **If you need more than 5 keywords or 25 locations:** split into the **minimum** number of batched requests. 60 cities → 3 requests of 20 locations each (with all 5 keywords in each). Never send one request per city or per keyword.
 
-### Find ALL Mode (remove the 100-lead cap)
+### Find ALL Mode vs. an integer limit
 
-Pass `"limit": "all"` (or `"limit": null`) to disable the per-pair cap entirely. The scrape will keep pulling until Google stops returning new businesses for each (keyword × location) pair. This is the **recommended default for coverage-style jobs** — geographic sweeps, industry-wide prospecting, "everything in these suburbs", multi-vertical campaigns.
+`limit` controls the maximum results returned **per (query × location) pair**, not the total across the whole request.
+
+- **Integer limit** — use this when you want a fixed sample from each area. For example, `query: ["plumber"], location: ["Austin, TX", "Dallas, TX"], limit: 300` returns up to 300 Austin plumbers and up to 300 Dallas plumbers, for a maximum of 600 total.
+- **Find ALL (`"limit": "all"` or `null`)** — use this when you want **complete coverage** of every available lead in your areas. The scrape keeps pulling until Google stops returning new businesses for each pair.
+
+Use Find ALL when the goal is "every business I can get in these locations." Use an integer when the goal is "give me up to N leads per area."
 
 ```json
 {
@@ -326,12 +380,22 @@ Pass `"limit": "all"` (or `"limit": null`) to disable the per-pair cap entirely.
 ```
 
 **When to use Find ALL:**
-- ✅ Systematic coverage of a region (every plumber in these 20 postcodes)
-- ✅ Multi-vertical industry sweeps across a fixed footprint
-- ✅ You'd rather receive a webhook with "everything Google knows" than guess a cap
+- ✅ You want systematic coverage of a region (every plumber in these 20 postcodes)
+- ✅ You want a multi-vertical industry sweep across a fixed footprint
+- ✅ You'd rather receive "everything Google knows" than guess a per-area cap
 - ❌ Skip it when you truly only want a top-N sample — pass an integer instead
 
 Combined with multi-keyword × multi-location batching (5 kw × 25 loc = 125 parallel tiles under one `task_id`), a single Find-ALL request can return tens of thousands of leads.
+
+> ### 🎯 How `limit` is applied
+>
+> `limit` is a cap on the **whole task**, not per keyword × location pair. When you submit multiple keywords and/or locations, they share one global budget.
+>
+> Example: `query: ["plumber","electrician"]` + `location: ["Austin, TX","Dallas, TX"]` + `limit: 300` creates 4 pairs and returns **up to 300 leads in total** across all of them. The budget is **not** pre-split per pair: every pair scrapes freely and the job stops as soon as the combined result count for the whole task reaches your `limit`. That means a dense pair can contribute more leads than a sparse one instead of each pair being starved by a fixed share.
+>
+> Want N leads per city or per keyword? Multiply: pass `limit = N × number_of_pairs`, or use `"limit": "all"` for exhaustive coverage.
+>
+> After the job completes, read `sub_query_breakdown` in the response to see how many leads were found vs. returned for **each location and each keyword**. `found: 0` means that pair genuinely had no matches. This field is returned only for multi keyword × location tasks — single keyword + single location tasks omit it.
 
 
 ### Response (202 Accepted)
@@ -347,6 +411,7 @@ Combined with multi-keyword × multi-location batching (5 kw × 25 loc = 125 par
     { "input": "San Antonio, TX", "resolved": "San Antonio, US" }
   ],
   "limit": 500,
+  "limit_scope": "task",
   "message": "Search queued. Poll GET /get-scrape-results?task_id=uuid-here for results."
 }
 ```
@@ -448,6 +513,28 @@ curl "https://uunrlffonnvmbsstkpze.supabase.co/functions/v1/get-scrape-results?t
   "data": [ ... ]
 }
 ```
+
+### Per-sub-query breakdown (batched jobs)
+
+When a task was submitted with multiple keywords and/or locations **and** an integer `limit`, the response also includes:
+
+```json
+{
+  "limit_scope": "task",
+  "sub_query_breakdown": {
+    "by_location": [
+      { "location": "Sydney, Australia", "found": 412, "returned": 200, "truncated": true },
+      { "location": "Perth, Australia", "found": 0, "returned": 0, "truncated": false }
+    ],
+    "by_keyword": [
+      { "keyword": "dermatology clinic", "found": 505, "returned": 300, "truncated": true }
+    ]
+  }
+}
+```
+
+`limit` is a single global budget tracked across the whole job: no pair gets a fixed share, and the job stops once the combined result count hits your `limit`. Use `sub_query_breakdown` to tell **"this sub-query was truncated"** (`truncated: true` — raise `limit` or use Find ALL) apart from **"this sub-query genuinely had no matches"** (`found: 0`). You never need to split a batch into one call per keyword/city.
+
 
 > **🚨 AI AGENTS / AUTOMATIONS — READ THIS.** The `enrichment_contract.required_enrich_submissions` field is the **ground-truth count** of `/enrich` calls you must submit. We see automations regularly scrape 5,000–20,000 leads then submit only 400–1,000 enrich requests because they processed one page and stopped. That is a silent data-loss bug and the user is paying for leads they never receive. Before declaring the workflow done: (1) paginate `/get-scrape-results` until `has_more=false`, accumulating every lead; (2) count what you accumulated and assert it equals `total_results`; (3) submit one `/enrich` per lead and assert your submission count equals `enrichment_contract.required_enrich_submissions`. If you exit early because of a shell timeout, resume from the last `offset` — do not skip leads.
 
@@ -597,6 +684,85 @@ curl -X POST "https://uunrlffonnvmbsstkpze.supabase.co/functions/v1/scrape-revie
 
 ---
 
+## POST /location-enrich-api
+
+Find out how many physical locations a business operates. We read the company's website (sitemap, store-locator pages, JSON-LD `LocalBusiness` entries, distinct street addresses) and fall back to a Google search when the site is inconclusive. Known large chains and franchises are detected and skipped for free.
+
+This endpoint is **asynchronous** — submit a batch, then poll with the returned `job_id`.
+
+### Request
+
+```bash
+curl -X POST "https://uunrlffonnvmbsstkpze.supabase.co/functions/v1/location-enrich-api" \
+  -H "Content-Type: application/json" \
+  -H "x-api-key: YOUR_API_KEY" \
+  -d '{
+        "businesses": [
+          { "name": "Joe'''s Plumbing", "website": "joesplumbing.com", "country": "United States" }
+        ],
+        "callback_url": "https://your-app.com/webhooks/locations"
+      }'
+```
+
+### Request Fields
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| businesses | array | Yes | Up to 10,000 per call. Each item needs `name` or `website`. |
+| businesses[].name | string | — | Business name. |
+| businesses[].website | string | — | Website or domain. Strongly improves accuracy. |
+| businesses[].country | string | No | Helps disambiguate the search fallback. |
+| businesses[].place_id | string | No | Google Place ID, echoed back in results. |
+| callback_url | string | No | POSTed when the job completes. |
+
+### Response (202 Accepted)
+
+```json
+{
+  "status": "processing",
+  "job_id": "0f0e2c1a-...",
+  "total_businesses": 1200,
+  "unique_businesses": 940,
+  "cached": 310,
+  "billable": 630,
+  "estimated_cost_usd": 1.26
+}
+```
+
+### Poll results
+
+```bash
+curl "https://uunrlffonnvmbsstkpze.supabase.co/functions/v1/location-enrich-api?job_id=0f0e2c1a-..." \
+  -H "x-api-key: YOUR_API_KEY"
+```
+
+```json
+{
+  "status": "completed",
+  "progress": 100,
+  "billed_businesses": 630,
+  "results": [
+    {
+      "business_name": "Joe's Plumbing",
+      "website": "joesplumbing.com",
+      "place_id": "ChIJ...",
+      "locations": "14",
+      "location_count": 14,
+      "count_type": "exact",
+      "confidence": "high",
+      "source": "site:https://joesplumbing.com/locations"
+    }
+  ]
+}
+```
+
+**Notes:**
+- `locations` is a display string: an exact count (`"14"`), a range (`"8–12"`), `"100+"`, `"Large chain / franchise"`, or `"Unknown"`.
+- Nothing is invented — thin evidence returns `"Unknown"` instead of a guess.
+- **Billing: $0.002 per business analysed.** Duplicates within a submission and businesses analysed before (by any account) are free.
+
+---
+
 
 
 
@@ -696,18 +862,40 @@ for (const biz of results.data) {
 
 # Error Responses
 
-| Status | Error | Description |
-|--------|-------|-------------|
-| 400 | Missing required fields | Required fields not provided |
-| 400 | Too many queries | More than 5 keywords in maps-search |
-| 400 | Too many locations | More than 25 locations in maps-search |
-| 400 | No valid locations found | Could not resolve any provided locations |
-| 401 | Missing API key | No x-api-key header provided |
-| 401 | Invalid API key | The API key is invalid or inactive |
-| 402 | Insufficient credits | No credits remaining |
-| 402 | Usage balance depleted | Usage billing balance is $0 |
-| 429 | Rate limit (per-minute) | `error: "rate_limit_minute"` — sustained throughput exceeded 1000 req/min. `Retry-After: 60`. **Always retry.** |
-| 500 | Internal error | Server-side error |
+Every response returns a JSON body — **read it regardless of the status code**. Errors contain a machine-readable `error` string plus a human-readable `message`.
+
+| Status | `error` | Description | Retryable? |
+|--------|-------|-------------|---|
+| 202 | — | **Accepted.** Job queued; returns `job_id` / `task_id`. Not an error. | n/a |
+| 400 | Missing required fields | Required fields not provided | ❌ Fix the payload |
+| 400 | Too many queries | More than 5 keywords in maps-search | ❌ Fix the payload |
+| 400 | Too many locations | More than 25 locations in maps-search | ❌ Fix the payload |
+| 400 | No valid locations found | Could not resolve any provided locations | ❌ Fix the payload |
+| 401 | Missing API key | No `x-api-key` header provided | ❌ Add the header |
+| 401 | Invalid API key | The key is unknown or **deactivated**. Nothing is queued and nothing is billed. | ❌ See Troubleshooting below |
+| 402 | `api_key_spend_cap_reached` | This key hit its monthly spend cap. Response includes `spent_cents` and `cap_cents`. | ❌ Raise/disable the cap |
+| 402 | `free_plan_not_allowed` | Enrichment is not available on the free plan | ❌ Upgrade |
+| 402 | `owner_name_limit_reached` | Monthly owner-name allowance exhausted (credit plans only) | ❌ Upgrade or wait for reset |
+| 202 | `usage_balance_depleted` | Balance is $0.00 — the record is **held in the queue, not rejected**. Nothing is lost. | ✅ Starts automatically after top-up |
+| 202 | `subscription_past_due` | Subscription payment failed — records are **held, not dropped** | ✅ Resumes after payment |
+| 429 | `rate_limit_minute` | Sustained throughput exceeded the per-minute limit. `Retry-After: 60`. | ✅ **Always retry** |
+| 429 | `rate_limit_daily` | Daily request limit reached (resets midnight UTC) | ✅ Retry tomorrow |
+| 429 | `rate_limit_monthly` | Monthly request limit reached (resets on the 1st) | ✅ Retry next cycle |
+| 500 | Internal server error | Transient platform fault | ✅ Up to 3× with backoff |
+
+> **A 429 or 500 means the record was never ingested.** It does not enter the queue, does not trigger a webhook, and does not appear in usage analytics. If you don't retry, that lead is silently lost.
+
+## Troubleshooting: submissions suddenly stop
+
+If your pipeline stops landing records while your own code reports no errors, work this list in order:
+
+1. **Check for 401s first.** The most common cause of a partial or total outage is a worker still using a **rotated or deactivated key** — some processes succeed while others fail, or throughput drops to zero with no visible error. Rejected key attempts are logged in your usage analytics with the key prefix and a reason of `unknown_api_key` or `deactivated_api_key`. Redeploy every worker with the current key, and only deactivate an old key once all traffic has moved off it.
+2. **Log the status code and body of every non-2xx response.** Don't swallow failures in a `try/catch` — without client-side logs, a 401 or a dropped connection is indistinguishable from "no traffic was sent".
+3. **Check for a 402.** `api_key_spend_cap_reached` rejects the call; `usage_balance_depleted` only holds it.
+4. **Verify your outbound network path.** Short HTTP timeouts, connection-pool exhaustion, or DNS failures mean the request never reaches us — and anything that reaches us always produces a log entry.
+5. **Check `callback_url`.** If you omit it, you will never receive a webhook and must poll instead. If you rely on webhooks, always send an explicit, publicly reachable URL that returns a 2xx.
+6. **Don't assume a job is stuck.** Jobs never expire server-side. Poll `GET /get-job-status` for the true state before resubmitting — duplicates are billed twice.
+
 
 ## Rate Limits
 
@@ -1020,20 +1208,58 @@ If the user has any webhook-capable destination (their own server, webhook.site,
 - ❌ Driving the scrape→poll→enrich→poll chain across multiple of your own tool calls instead of putting it in one detached script
 - ❌ `for lead in $(cat leads.json); do curl .../enrich … &; done; wait` — unbounded fan-out; the 429s vanish into the void
 - ❌ `for city in cities; do curl .../maps-search -d '{"query":"plumber","location":"'$city'"}'; done` — `/maps-search` accepts arrays for both `query` and `location`; send ONE request with `"location": [...all cities...]` (up to 25) and `"query": [...all keywords...]` (up to 5). Looping per-city is the #1 way AI agents waste rate limit and drop data.
-- ❌ Sending a separate `/maps-search` request per keyword for the same city list — batch all keywords into the `query` array of one call.
+- ❌ Batching multiple keywords into one `query` array while passing an **integer** `limit` — the budget is shared in keyword order and later keywords come back empty. Batch keywords only with `"limit": "all"`.
+- ❌ Calling a run done without checking that **every requested keyword appears in `matched_category`**. A vertical at zero rows is a truncation signature, not an empty market — re-run that keyword on its own with its own `limit`.
+- ❌ Treating a zero-row result for a **custom keyword** as an empty market. Custom keywords bypass exact category matching and use relevance search, so test with `"limit": "all"` or a larger limit before deciding no leads exist.
 
 
 
 
 ## Best Practices
 
-1. **Cap your client at ≤ 1000 requests/minute** — anything above this is rejected with 429 and lost unless you retry
-2. **Always retry 429 responses** — honor `Retry-After` (60s default), then back off exponentially. A 429 means the call was *not* accepted
-3. **Always use callback_url** for Clay and automation platforms — avoids timeout issues
-4. **Split large locations** — searching "Texas" searches top 50 cities; for full coverage, list specific cities
-5. **Use filters** to reduce noise — `has_website: true` and `min_rating: 3.5` dramatically improve lead quality
-6. **Poll every 15 seconds** — most small searches complete in under 60 seconds
-7. **Combine search + enrich** — use maps search to find businesses, then enrich each one for owner contact info
+1. **Always batch locations.** Pass every city in a single `/maps-search` call (up to 25 locations). It is MUCH faster, consumes one rate-limit slot, and avoids the data loss that comes from looping per-city.
+2. **Batch keywords only when `limit` is `"all"`.** With an integer `limit`, the budget is shared across keywords in submission order, so send one request per keyword. `expected_max = requests × limit`: 2 requests × 500 = 1,000 leads, versus 500 for the same two keywords batched.
+3. **Cap your client at ≤ 1000 requests/minute** — anything above this is rejected with 429 and lost unless you retry
+4. **Always retry 429 responses** — honor `Retry-After` (60s default), then back off exponentially. A 429 means the call was *not* accepted
+5. **Always use callback_url** for Clay and automation platforms — avoids timeout issues
+6. **Split large locations** — searching "Texas" searches top 50 cities; for full coverage, list specific cities
+7. **Use filters** to reduce noise — `has_website: true` and `min_rating: 3.5` dramatically improve lead quality
+8. **Poll every 15 seconds** — most small searches complete in under 60 seconds
+9. **Combine search + enrich** — use maps search to find businesses, then enrich each one for owner contact info
+
+---
+
+# Troubleshooting / FAQ
+
+## Why did some of my locations or keywords return zero results?
+
+With multi-keyword × multi-location batches, `limit` is a global cap tracked across the whole task; pairs are not given individual sub-budgets, so results can be unevenly distributed across pairs. A pair returning zero results usually means Google had no matching businesses for that exact combination. If every pair looks truncated, your global `limit` is simply too small for the number of pairs — raise it or use `"limit": "all"`.
+
+Verify this by reading `sub_query_breakdown` in the completed response (returned for multi keyword × location tasks with an integer `limit`; single-pair tasks and `"limit": "all"` tasks omit it):
+
+```json
+{
+  "sub_query_breakdown": {
+    "by_location": [
+      { "location": "Sydney, Australia", "found": 412, "returned": 200, "truncated": true },
+      { "location": "Perth, Australia", "found": 0, "returned": 0, "truncated": false }
+    ],
+    "by_keyword": [
+      { "keyword": "dermatology clinic", "found": 505, "returned": 300, "truncated": true }
+    ]
+  }
+}
+```
+
+- `found: 0, truncated: false` → no matches for that location/keyword. Do not re-run it separately.
+- `found: > 0, truncated: true` → matches exist but the task hit its global `limit`. Raise `limit` (e.g. `N × pairs`) or switch to `"limit": "all"` for full coverage.
+- `found: > returned, truncated: true` → normal behavior for an integer cap.
+
+If you see `truncated: true` on every pair, your `limit` is simply lower than the available density in those areas.
+
+## Should I split a batch into one request per city or keyword?
+
+Never per city — always batch locations (up to 25 per call). Keywords depend on `limit`: with `"limit": "all"` batch them freely, but with an integer `limit` send one request per keyword, since the integer budget is shared across keywords in submission order and later keywords can come back empty. Splitting keywords also raises your ceiling: `expected_max = requests × limit`. Use `sub_query_breakdown` to tell truncation apart from a genuinely empty pair.
 
 ---
 

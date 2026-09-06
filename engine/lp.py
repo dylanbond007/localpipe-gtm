@@ -53,8 +53,10 @@ ANON_KEY = (
 MAX_QUERIES_PER_REQUEST = 5
 MAX_LOCATIONS_PER_REQUEST = 25
 
-# Hard ceiling is 500 req/min. Run under it and retry every 429 — a 429 is a dropped record.
-RATE_LIMIT_PER_MIN = 460
+# Hard ceiling is 1000 req/min (LocalPipe API docs). Run under it and retry every 429 —
+# a 429 is a dropped record. 900 leaves ~10% headroom; the docs' own reference client
+# throttles at ~920/min. Override with LOCALPIPE_RATE_LIMIT if support raised your cap.
+RATE_LIMIT_PER_MIN = int(os.environ.get("LOCALPIPE_RATE_LIMIT", 900))
 SUBMIT_CONCURRENCY = 8
 POLL_CONCURRENCY = 24          # polling endpoints are exempt from all rate limits
 SCRAPE_PAGE_SIZE = 5000        # documented max
@@ -215,8 +217,16 @@ def post(path, payload, log=print):
             if attempt:
                 note_error(f"{path}:recovered_after_retry")
             return parsed
-        note_error(f"{path}:{status}" + (f":{parsed.get('error')}" if parsed.get("error") else ""))
+        err = parsed.get("error") or ""
+        note_error(f"{path}:{status}" + (f":{err}" if err else ""))
         if status == 429:
+            # Per-minute limits clear in ~60s and must be retried. Daily/monthly caps will
+            # not clear within this run — fail fast instead of 8 pointless retries.
+            if err in ("rate_limit_daily", "rate_limit_monthly"):
+                raise AuthError(
+                    f"Request quota exhausted ({err}). Resets "
+                    + ("at midnight UTC" if err == "rate_limit_daily" else "on the 1st")
+                    + f". (API said: {parsed.get('message') or body[:160]})")
             retry_after = parsed.get("retry_after") or 60
             backoff = float(retry_after) + attempt * 1.0 + random.random() * 0.5
             log(f"  429 rate limit — retry {attempt + 1}/{MAX_RETRIES} in {backoff:.0f}s")
@@ -228,11 +238,21 @@ def post(path, payload, log=print):
             time.sleep(backoff)
             continue
         if status in (401, 402):
-            # Retrying will never help: bad key, or the account is out of credits.
-            raise AuthError(
-                {401: "Invalid or inactive API key — check the key in the LocalPipe dashboard.",
-                 402: "Out of credits / usage balance depleted — top up to continue."}[status]
-                + f"  (API said: {parsed.get('message') or body[:160]})")
+            # Retrying will never help. The API docs distinguish these sub-codes; name the
+            # one we got so the operator knows exactly what to fix.
+            reasons = {
+                "api_key_spend_cap_reached": "This key hit its monthly spend cap — raise or "
+                                             "disable the cap in the app.",
+                "free_plan_not_allowed": "Enrichment is not available on the free plan — upgrade.",
+                "owner_name_limit_reached": "Monthly owner-name allowance exhausted — upgrade or "
+                                            "wait for the reset.",
+            }
+            if status == 401:
+                msg = ("Invalid or deactivated API key. Redeploy every worker with the current "
+                       "key; generate a fresh one in the API section of the app.")
+            else:
+                msg = reasons.get(err, "Payment required — check credits/billing in the app.")
+            raise AuthError(f"{msg}  (API said: {parsed.get('message') or err or body[:160]})")
         raise RuntimeError(f"HTTP {status} on {path}: {body[:400]}")
     raise RuntimeError(f"{path}: exhausted {MAX_RETRIES} retries (last status {status})")
 
@@ -323,6 +343,7 @@ def read_source_csv(path):
 
 DEFAULT_ENRICH = {
     "enabled": True,
+    "want_name": True,          # owner-name discovery; false = business-email-only run
     "want_email": True,
     "want_phone": False,
     "want_general_email": True,
@@ -412,8 +433,11 @@ def load_job(path):
 
 def build_plan(job):
     enrich = job["enrich"]
+    # want_name=false forces owner email off (the API requires a name for it), so a
+    # business-email-only run costs only the general-email credit.
+    owner_email_on = enrich["want_email"] and enrich.get("want_name", True)
     per_lead_credits = (
-        (CREDITS_PER_EMAIL if enrich["want_email"] else 0)
+        (CREDITS_PER_EMAIL if owner_email_on else 0)
         + (CREDITS_PER_PHONE if enrich["want_phone"] else 0)
         # Fallback-only general email fires just on owner-email misses, but a ceiling
         # must assume the worst case: every lead falls back.
@@ -464,14 +488,25 @@ def build_plan(job):
             seen.add(q)
             queries.append(q)
 
-    q_batches = chunk(queries, MAX_QUERIES_PER_REQUEST)
+    limit = search["limit"]
+    find_all = limit in ("all", None)
+
+    # Keyword batching depends on limit (API docs). With Find ALL there is no shared budget,
+    # so batch up to 5 keywords per request. With an INTEGER limit the budget is consumed in
+    # keyword order across a batched request, leaving later keywords empty — so send one
+    # keyword per request to guarantee each gets its own budget. Locations always batch (25).
+    kw_per_request = MAX_QUERIES_PER_REQUEST if find_all else 1
+    q_batches = chunk(queries, kw_per_request)
     l_batches = chunk(search["locations"], MAX_LOCATIONS_PER_REQUEST)
     requests = [{"query": qb, "location": lb} for qb in q_batches for lb in l_batches]
 
     pairs = len(queries) * len(search["locations"])
-    limit = search["limit"]
-    per_pair = None if limit in ("all", None) else int(limit)
-    max_leads = None if per_pair is None else pairs * per_pair
+    # `limit` is a TOTAL cap per /maps-search task (API returns limit_scope: "task"), shared
+    # across every pair in that request — NOT a per-pair budget. The API's own sizing formula
+    # is expected_max = number_of_requests × limit. Each request/task carries the full budget;
+    # locations within a request share it. Splitting keywords (above) is what raises the
+    # ceiling, since it creates one task per keyword.
+    max_leads = None if find_all else len(requests) * int(limit)
 
     cap = enrich.get("max_leads")
     if cap:
@@ -502,11 +537,21 @@ def build_plan(job):
 
 def print_credits(plan):
     e = plan["enrich"]
-    want = [k.replace("want_", "") for k in
-            ("want_email", "want_phone", "want_general_email") if e[k]]
-    print(f"  ENRICH       {', '.join(want)}"
-          + (f" | title: {e['decision_maker_title']}" if e.get("decision_maker_title")
-             else " | target: owner")
+    name_on = e.get("want_name", True)
+    owner_email_on = e["want_email"] and name_on
+    want = []
+    if name_on:
+        want.append("name")
+    if owner_email_on:
+        want.append("owner_email")
+    if e["want_phone"]:
+        want.append("phone")
+    if e["want_general_email"]:
+        want.append("business_email")
+    target = (f" | title: {e['decision_maker_title']}" if e.get("decision_maker_title")
+              else " | target: owner" if name_on
+              else " | business-email-only (no owner discovery)")
+    print(f"  ENRICH       {', '.join(want) or 'nothing'}{target}"
           + (f" | cap {e['max_leads']} leads" if e.get("max_leads") else ""))
     mc = plan["max_credits"]
     print(f"  MAX CREDITS  {mc:,}" if mc is not None else
@@ -550,9 +595,15 @@ def print_plan(plan):
     print(f"  BATCHING     {plan['pairs']} keyword x location pairs "
           f"-> {plan['maps_search_requests']} /maps-search request(s)")
     cap = plan["limit_per_pair"]
-    print(f"  LIMIT        {cap} per pair"
-          + ("  (Find ALL mode — no cap)" if cap in ("all", None) else ""))
-    print(f"  MAX LEADS    {plan['max_leads'] if plan['max_leads'] is not None else 'unbounded'}")
+    if cap in ("all", None):
+        print("  LIMIT        all  (Find ALL mode — no cap)")
+    else:
+        print(f"  LIMIT        {cap} per request (shared task cap across its pairs)")
+    mx = plan["max_leads"]
+    reqs = plan["maps_search_requests"]
+    print(f"  MAX LEADS    {mx if mx is not None else 'unbounded'}"
+          + (f"  ({reqs} request{'s' if reqs != 1 else ''} x {cap})"
+             if mx is not None else ""))
 
     if not plan["enrich"]["enabled"]:
         print("  ENRICH       disabled (scrape only)")
@@ -905,9 +956,13 @@ def phase_enrich_submit(run, job):
         if abort.is_set():
             return None
         key = lead_key(lead)
+        # want_name=false is a business-email-only run: the API skips name discovery, charges
+        # no owner-name credit, and forces want_email off (owner emails require a name).
+        want_name = bool(e.get("want_name", True))
         payload = {
             "business_name": lead.get("name") or "",
-            "want_email": bool(e["want_email"]),
+            "want_name": want_name,
+            "want_email": bool(e["want_email"]) and want_name,
             "want_phone": bool(e["want_phone"]),
             "want_general_email": bool(e["want_general_email"]),
             "general_email_fallback_only": bool(e["general_email_fallback_only"]),
@@ -1213,7 +1268,7 @@ def cmd_run(args):
                 f"max {plan['max_credits']:,} credits)")
     else:
         run.log(f"START   {job['name']}  ({plan['maps_search_requests']} search request(s), "
-                f"{plan['pairs']} pairs, limit={plan['limit_per_pair']}/pair)")
+                f"{plan['pairs']} pairs, limit={plan['limit_per_pair']} task-cap)")
     if "--detach" in args:
         detach([os.path.abspath(__file__), "resume", run_dir], run_dir)
         return

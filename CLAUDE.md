@@ -66,7 +66,7 @@ verified, `business_email` is **not** on credit-based plans.
   "search": {
     "queries": ["med spa"],              // plain English; auto-resolved to Google categories
     "locations": ["Phoenix, AZ", "Scottsdale, AZ", "85018"],
-    "limit": "all",                      // "all" = Find ALL mode, or an integer PER PAIR
+    "limit": "all",                      // "all" = Find ALL, or an integer (shared TASK cap)
     "filters": { "min_rating": 4.0, "has_website": true },
     "relevance_filter": "off",           // "moderate"/"strict" for broad terms like "consulting"
     "resolve_categories": true           // false = pass their words through verbatim
@@ -74,6 +74,8 @@ verified, `business_email` is **not** on credit-based plans.
   "dedupe": true,
   "enrich": {
     "enabled": true,
+    "want_name": true,                   // owner-name discovery; false = business-email-only,
+                                         //   forces want_email off, no name charge
     "want_email": true,                  // 2 credits
     "want_phone": false,                 // 10 credits — only when they ask for phones
     "want_general_email": true,          // 1 credit; returns as `business_email`, UNVERIFIED
@@ -104,10 +106,14 @@ Any CSV with a business-name column works. Headers are auto-mapped (`Business Na
 | "well-reviewed / established" | `min_rating: 4.0`, `min_reviews: 25` |
 | "direct phones / cell numbers" | `want_phone: true` — **call out the 10-credit cost** |
 | "any email is fine" | `want_general_email: true`, fallback off |
+| "just business emails, skip owner discovery" | `want_name: false` — 1 credit/lead, `business_email` only |
 | "the office manager, not the owner" | `decision_maker_title: "Office Manager"` |
 | a metro area | expand to the actual suburb list — coverage comes from listing suburbs |
 
-**`limit` is per keyword × location pair, not a total.** 5 keywords × 10 cities × 300 = 15,000 leads.
+**`limit` is a total cap per `/maps-search` task, shared across its pairs — not per-pair.** The
+API returns `limit_scope: "task"`. With an integer `limit` the engine sends one request per
+keyword (so a later keyword isn't starved of the shared budget); expected max = requests × limit.
+For complete coverage use `"limit": "all"`. The plan block prints the real ceiling either way.
 
 ## What things cost
 
@@ -126,14 +132,16 @@ not a bill. See [docs/reference/credits.md](docs/reference/credits.md).
 
 Violating these silently loses the user's data or money.
 
-1. **Never loop cities or keywords.** `query` and `location` are arrays — 5 keywords × 25 locations
-   in ONE call. The engine chunks into the minimum number of requests. Never `for city in ...`.
+1. **Never loop cities or keywords.** `query` and `location` are arrays — up to 25 locations per
+   request. The engine batches locations, and batches keywords only under Find ALL; with an
+   integer `limit` it splits keywords one-per-request so the shared task budget isn't consumed
+   in keyword order. Never `for city in ...`.
 2. **Never call the API from a tool call.** Submit → poll → paginate → enrich → poll all live
    inside `lp.py`. If you're about to curl LocalPipe, extend the engine instead. (`curl` is
    denied in `.claude/settings.json` for exactly this reason.)
 3. **Never add a timeout to a poll loop.** Exit only on terminal status. Jobs never expire server-side.
 4. **Always retry 429.** A 429 means the record was *not* accepted — no job, no webhook, no trace
-   in the dashboard. The engine throttles to 460/min and retries. Don't bypass it.
+   in the dashboard. The engine throttles to 900/min (under the 1000/min ceiling) and retries. Don't bypass it.
 5. **Always paginate `/get-scrape-results`** until `has_more` is false.
 6. **Enrich submissions must equal lead count.** The engine asserts this and logs `!! COUNT
    MISMATCH`. If you see one, run `resume` — never report the run as complete.

@@ -70,21 +70,29 @@ Restaurants are in the list because they generate volume, not because they are t
 
 ## The ceiling
 
-Five keywords and eight locations produce 40 keyword × location pairs. Because `query` and `location` are arrays and the API accepts up to 5 keywords by 25 locations per call, all 40 pairs go out in **one** `/maps-search` request. There is no loop over cities anywhere.
+Five keywords and eight locations produce 40 keyword × location pairs. `limit` is a total cap per
+`/maps-search` task, shared across pairs — so with an integer `limit` the engine sends **one
+request per keyword** (batching them would let the first keyword drain the shared budget), and
+the eight locations batch into each request. That is 5 requests, no loop over cities anywhere.
 
-`limit` is per pair, not a total, so the uncapped arithmetic is:
+`limit` is per task, not per pair, so the uncapped arithmetic is `requests × limit`:
 
 | Quantity | Value |
 |---|---|
 | Keywords × locations | 5 × 8 = 40 pairs |
-| `/maps-search` requests | 1 |
-| `limit` per pair | 150 |
-| Uncapped max leads | 40 × 150 = 6,000 |
+| `/maps-search` requests | 5 (one per keyword) |
+| `limit` per request | 150 |
+| Uncapped max leads | 5 × 150 = 750 |
 | Credits per lead | 2 (owner email) + 1 (business email) = 3 |
-| Uncapped ceiling | 6,000 × 3 = **18,000 credits** |
+| Uncapped ceiling | 750 × 3 = **2,250 credits** |
 | With `max_leads: 300` | 300 × 3 = **900 credits** |
 
-That is the whole reason `enrich.max_leads` is set. An 18,000-credit ceiling on an unproven segment is not a reasonable first move; 900 credits is a real test that fits under the 1,000-credit line, which means the engine's own guidance says launch it without stopping to ask. **Anything above 1,000 credits, or any Find-ALL run with enrichment on, needs explicit approval before you launch it** — the ceiling is genuinely unbounded in Find-ALL mode and `plan` will print `unbounded` rather than a number.
+That is the whole reason `enrich.max_leads` is set. A 2,250-credit ceiling on an unproven segment
+is more than a first test should risk; 900 credits fits under the 1,000-credit line, which means
+the engine's own guidance says launch it without stopping to ask. **Anything above 1,000 credits,
+or any Find-ALL run with enrichment on, needs explicit approval before you launch it** — the
+ceiling is genuinely unbounded in Find-ALL mode and `plan` will print `unbounded` rather than a
+number.
 
 The ceiling is a ceiling, not a bill. Credits are charged only when data is actually found, and the Maps scrape itself is free on every plan. A 300-lead run where 30% of owner emails come back empty bills for the 70% that did not.
 

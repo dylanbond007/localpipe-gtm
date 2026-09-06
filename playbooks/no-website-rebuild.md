@@ -100,12 +100,13 @@ The batching first, because it determines nothing about cost but everything abou
 | Keywords | 5 |
 | Locations | 6 |
 | Keyword × location pairs | 30 |
-| `/maps-search` requests | 1 |
-| `limit` per pair | 60 |
-| Maximum leads scraped | 30 × 60 = 1,800 |
+| `/maps-search` requests (one per keyword, integer limit) | 5 |
+| `limit` per request (shared across its 6 cities) | 60 |
+| Maximum leads scraped | 5 × 60 = 300 |
 
-Five queries fits the 5-query cap and six locations fits the 25-location cap, so all 30 pairs go
-out in a **single** request. Scraping is free on all plans, so those 1,800 leads cost nothing.
+`limit` is a total cap per task, shared across its pairs — so with an integer `limit` the engine
+sends one request per keyword (batching them would let the first keyword drain the budget), and
+the six cities batch into each. Scraping is free on all plans, so those 300 leads cost nothing.
 
 Credits are charged only at enrichment, and only on leads the spec actually submits:
 
@@ -116,22 +117,21 @@ Credits are charged only at enrichment, and only on leads the spec actually subm
 | `want_phone` (owner direct phone) | 10 credits | no, in this spec |
 | **Credits per lead** | **3** | |
 
-`enrich.max_leads: 300` caps submissions at 300 regardless of how many of the 1,800 survive the
-scrape and the post-filters, so:
+The scrape can return at most 300 leads (5 requests × 60), and `enrich.max_leads: 300` matches
+that — a safety belt that also caps any variation you make later. So:
 
 > **300 leads × 3 credits = 900 credits maximum.**
 
 That is a ceiling, not a bill. Credits are charged only when data is actually found, and in this
 segment a meaningful share of leads will return nothing on both fields and cost nothing.
 
-**900 is under 1,000, so this spec runs without asking for approval.** Two common variations are
-not:
+**900 is under 1,000, so this spec runs without asking for approval.** Common variations are not:
 
 | Variation | Credits per lead | Billable leads | Ceiling | Approval |
 |---|---|---|---|---|
 | As written above | 3 | 300 | 900 | no |
 | Same list, `want_phone: true` | 13 | 300 | 3,900 | **yes** |
-| Remove `max_leads`, phones on | 13 | 1,800 | 23,400 | **yes** |
+| Raise `limit` to 200 (5 × 200 = 1,000), phones on | 13 | 1,000 | 13,000 | **yes** |
 | `"limit": "all"`, no `max_leads` | 3 or 13 | unbounded | unbounded | **yes** |
 
 Anything over 1,000 credits, and anything the plan block reports as `unbounded`, needs an explicit

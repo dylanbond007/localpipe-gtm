@@ -109,7 +109,7 @@ billed tokens, which compounds enormously across hundreds of thousands of rows.
 
 That is exactly the design of this repo. **The agent writes the job spec; the engine does the
 work.** Claude never loops over ten thousand leads making API calls — a Python process does,
-deterministically, at 460 requests per minute, with retries and resumability. Claude's job is
+deterministically, at 900 requests per minute, with retries and resumability. Claude's job is
 translation and judgement: which Google category did they mean, is this cost worth approving, is
 this hit rate good for this vertical.
 

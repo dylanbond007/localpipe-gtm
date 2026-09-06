@@ -23,7 +23,7 @@ python3 engine/lp.py plan jobs/austin-plumbers.json
   LOCATIONS    1 — Austin, TX
   FILTERS      {'has_website': True}
   BATCHING     1 keyword x location pairs -> 1 /maps-search request(s)
-  LIMIT        200 per pair
+  LIMIT        200 per request (shared task cap across its pairs)
   MAX LEADS    200
   ENRICH       email, general_email | target: owner | cap 200 leads
   MAX CREDITS  600
@@ -36,7 +36,7 @@ Four lines decide your spend. Read them in this order:
 | Line | What to check |
 |---|---|
 | `LIMIT` | Is it a number or `all`? `all` means Find ALL mode — no cap on leads. |
-| `MAX LEADS` | `pairs × limit`. If this says `unbounded`, only `enrich.max_leads` stands between you and the whole market. |
+| `MAX LEADS` | `requests × limit` (the API's own formula). If this says `unbounded`, only `enrich.max_leads` stands between you and the whole market. |
 | `ENRICH` | Which fields you asked for, and whether a `cap` is present. |
 | `MAX CREDITS` | `billable leads × credits per lead`. If it says `unbounded (Find ALL + enrich)`, do not run it. |
 
@@ -52,9 +52,9 @@ larger, unfiltered list:
 
 Credit rates come from constants in `engine/lp.py`: 2 credits for `want_email`, 10 for
 `want_phone`, 1 for `want_general_email` — the published per-item rates. The ceiling assumes
-every field is found on every lead, which never happens, so the printed figure
-from any official source — a ceiling that understates is worse than useless. If your plan bills at
-a different rate, override the constants rather than doing mental arithmetic:
+every field is found on every lead, which never happens, so the printed figure is deliberately
+high — a ceiling that understates is worse than useless. If your plan bills at a different rate,
+override the constants rather than doing mental arithmetic:
 
 ```bash
 LOCALPIPE_CREDITS_PHONE=5 python3 engine/lp.py plan jobs/austin-plumbers.json
@@ -62,33 +62,47 @@ LOCALPIPE_CREDITS_PHONE=5 python3 engine/lp.py plan jobs/austin-plumbers.json
 
 ---
 
-## 2. The per-pair multiplier is the biggest footgun
+## 2. How `limit` actually sizes a job
 
-`search.limit` is **per keyword × location pair**, not a total for the job. This is the single
-most common way a run costs twenty times what someone expected. The arithmetic is not subtle:
+`search.limit` is a **total cap per `/maps-search` task**, shared across every pair in that
+request — not a per-pair budget. The API confirms this in its response with `limit_scope: "task"`,
+and its own sizing formula is:
 
 ```
-5 keywords × 10 cities            =     50 pairs
-50 pairs × limit 300 per pair     = 15,000 leads
+expected_max = number_of_requests × limit
+```
+
+The lever that multiplies cost is the **keyword count**, not the pair count. With an integer
+`limit`, the engine sends one request per keyword (batching keywords into a shared-budget request
+would starve the later ones — the budget is consumed in keyword order). Locations are batched up
+to 25 per request and share that request's budget, so adding cities does **not** multiply the
+ceiling.
+
+```
+5 keywords × 10 cities, limit 300
+  → 5 requests (one per keyword, 10 cities batched into each)
+  → 5 × 300 = 1,500 leads
 ```
 
 That job, with owner email, owner phone and business email all switched on:
 
 ```
-  BATCHING     50 keyword x location pairs -> 1 /maps-search request(s)
-  LIMIT        300 per pair
-  MAX LEADS    15000
-  ENRICH       email, phone, general_email | target: owner
-  MAX CREDITS  195,000
+  BATCHING     50 keyword x location pairs -> 5 /maps-search request(s)
+  LIMIT        300 per request (shared task cap across its pairs)
+  MAX LEADS    1500  (5 requests x 300)
+  ENRICH       name, owner_email, phone, business_email | target: owner
+  MAX CREDITS  19,500
                @ 13 credits/lead — ceiling, not a bill;
 ```
 
-Nothing about the job spec looked large. `"limit": 300` reads like a small number. The multiplier
-lives in the array lengths, and `plan` is the only place you see it before you spend.
+The surprise is usually the other direction from what people expect: `"limit": 300` across ten
+cities does **not** give you 300 per city — the 300 is shared across all ten. If you want ~N per
+city, raise `limit` (roughly `N × cities`) or use `"limit": "all"` for full coverage. Read
+`sub_query_breakdown` in the completed scrape to see whether a thin city was truncated
+(`truncated: true` — raise the limit) or genuinely empty (`found: 0`).
 
-Two ways to bring it down. Lower the per-pair limit, which reduces coverage evenly across every
-city — `limit: 60` on the same 50 pairs gives 3,000 leads. Or keep the coverage and cap the spend
-with `enrich.max_leads`, which is covered next.
+Two ways to control spend: raise or lower `limit` to trade coverage against cost, or keep the
+coverage and cap enrichment with `enrich.max_leads`, covered next.
 
 ---
 
@@ -126,7 +140,7 @@ only thing that makes a Find ALL job costable:
 ```
 
 ```
-  LIMIT        all per pair  (Find ALL mode — no cap)
+  LIMIT        all  (Find ALL mode — no cap)
   MAX LEADS    unbounded
   ENRICH       email, general_email | target: owner | cap 2500 leads
   MAX CREDITS  7,500
@@ -145,7 +159,7 @@ ENRICH  ! CAPPED at 2500 of 8431 leads by enrich.max_leads — 5931 lead(s) NOT 
 Two things to know about how the cap selects. It keeps the **first** N leads after post-filtering,
 in the order the scrape wrote them, which is task-completion order — so on a multi-city job the
 budget is spent on whichever cities returned first, not spread evenly across the metro. If even
-coverage matters more than depth, use a per-pair `limit` instead of a cap. And the truncated leads
+coverage matters more than depth, raise `limit` for more per keyword instead of using a cap. And the truncated leads
 are not lost: they are in `results.csv` with `enriched` set to `no`, ready to feed back through
 [CSV mode](enrich-existing-csv.md) later.
 
@@ -248,7 +262,7 @@ market. Scraping is free, so take the whole census first.
 ```
 
 ```
-  LIMIT        all per pair  (Find ALL mode — no cap)
+  LIMIT        all  (Find ALL mode — no cap)
   MAX LEADS    unbounded
   ENRICH       disabled (scrape only)
 ```
@@ -333,7 +347,7 @@ CANCEL  done — partial results are preserved and still retrievable
 
 Read that split honestly. `cancelled` jobs will not be billed. `already_terminal` jobs finished
 before your cancel landed, and any of them that found data has been charged. Cancelling early
-saves more than cancelling late, and a 10,000-row submission at 460 requests per minute reaches
+saves more than cancelling late, and a 10,000-row submission at 900 requests per minute reaches
 terminal state faster than it feels like it should.
 
 Then recover the work you already paid for:

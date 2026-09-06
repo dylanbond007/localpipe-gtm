@@ -73,22 +73,27 @@ Only present in search mode. Every key is optional except `queries` and `locatio
 |---|---|---|---|
 | `queries` | list[string] \| string | required | Plain-English business terms. A bare string is wrapped into a one-element list. Blank entries are stripped. The alias `query` is accepted. |
 | `locations` | list[string] \| string | required | City + state, ZIP/postcode, state, or country. A bare string is wrapped into a list. Blank entries are stripped. The alias `location` is accepted. |
-| `limit` | integer \| `"all"` \| `null` | `"all"` | Maximum leads **per keyword × location pair**, not per run. `"all"` and `null` both mean Find ALL mode. |
+| `limit` | integer \| `"all"` \| `null` | `"all"` | Total leads **per `/maps-search` task** (API returns `limit_scope: "task"`), shared across the pairs in a request — not per-pair. `"all"` and `null` mean Find ALL. |
 | `filters` | object | `{}` | Server-side filters. See [search.filters](#searchfilters-server-side). |
 | `relevance_filter` | `"off"` \| `"moderate"` \| `"strict"` | `"off"` | Passed to `/get-scrape-results` on every poll and every page. Useful for broad terms like "consulting" that match loosely. Not validated by the engine — an unknown value is sent to the API as-is. |
 | `resolve_categories` | bool | `true` | Resolve each query against Google's category taxonomy before submitting. `false` sends your wording through verbatim. |
 
-### `limit` is per pair
+### `limit` is a per-task cap, not per-pair
 
-This is the field most likely to cost more than expected. Five keywords across ten cities with
-`"limit": 300` is 50 pairs, and a ceiling of 15,000 leads — not 300. The plan block spells the
-arithmetic out:
+`limit` is a **total budget per `/maps-search` task**, shared across every pair in that request —
+the API confirms this by returning `limit_scope: "task"`. With an integer `limit` the engine sends
+**one request per keyword** (batching keywords into a shared-budget request would starve the later
+ones, since the budget is consumed in keyword order), so the ceiling is `requests × limit`.
+Locations batch up to 25 per request and share the budget, so cities do not multiply it:
 
 ```
-BATCHING     45 keyword x location pairs -> 1 /maps-search request(s)
-LIMIT        300 per pair
-MAX LEADS    13500
+BATCHING     50 keyword x location pairs -> 5 /maps-search request(s)
+LIMIT        300 per request (shared task cap across its pairs)
+MAX LEADS    1500  (5 requests x 300)
 ```
+
+The common surprise runs opposite to intuition: `"limit": 300` across ten cities gives 300 shared
+across all ten, not 300 each. For ~N per city, set `limit ≈ N × cities`, or use `"limit": "all"`.
 
 Under Find ALL (`"all"` or `null`) the plan prints `MAX LEADS unbounded` and, if enrichment is on
 with no `enrich.max_leads`, `MAX CREDITS unbounded (Find ALL + enrich)`. There is no server-side
@@ -121,9 +126,15 @@ expands one term into many.
 ### Batching
 
 `query` and `location` are arrays on the API. The engine chunks them into the minimum number of
-requests: at most 5 queries and 25 locations each. Seven keywords across sixty cities is 420 pairs
-and six requests. You never write a loop, and you should never be tempted to — see rule 1 in
-[`CLAUDE.md`](../../CLAUDE.md).
+requests, and the keyword chunk size depends on `limit`:
+
+- **Find ALL** (`"all"`/`null`): keywords batch up to 5 per request (no shared budget to split).
+  Seven keywords across sixty cities is 2 keyword-batches × 3 location-batches = 6 requests.
+- **Integer `limit`**: one keyword per request, so its full budget isn't consumed by earlier
+  keywords. Seven keywords across sixty cities is 7 × 3 = 21 requests.
+
+Locations always batch up to 25 per request. You never write a loop, and you should never be
+tempted to — see rule 1 in [`CLAUDE.md`](../../CLAUDE.md).
 
 ---
 
@@ -245,7 +256,8 @@ default below.
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `enabled` | bool | `true` | `false` skips enrichment, post-filters, `require_website` and `max_leads` entirely, and writes a scrape-only CSV with empty enrichment columns. Costs nothing. |
-| `want_email` | bool | `true` | Request the owner's personal email. Returned as `owner_email`, and **verified**. 2 credits when found. |
+| `want_name` | bool | `true` | Request owner/decision-maker name discovery. Returned as `owner_name` (+ `owner_first_name`, `owner_last_name`). Set `false` for a **business-email-only** run: name discovery is skipped, no owner-name allowance is charged, and `want_email` is forced off (owner emails require a name). The engine mirrors this in the cost ceiling — a `want_name: false` run costs only the 1-credit `business_email`. |
+| `want_email` | bool | `true` | Request the owner's personal email. Returned as `owner_email`, and **verified**. 2 credits when found. Requires `want_name: true` (the default). |
 | `want_phone` | bool | `false` | Request the owner's direct phone. Returned as `owner_phone`. 10 credits when found — the most expensive field by a wide margin. Turn it on only when asked for. |
 | `want_general_email` | bool | `true` | Request the business's public email. Returned as `business_email`, and **unverified** on credit-based plans. 1 credit when found. |
 | `general_email_fallback_only` | bool | `true` | Only look for the business email when no owner email was found. Set `false` to always collect both. |
@@ -356,7 +368,7 @@ Rules the ingest applies:
 
 `plan` on a CSV job reports the row count, skipped rows, unique rows after dedupe, how many rows
 have no website, which internal fields were mapped, and an estimated submission time at the
-engine's 460 requests/minute throttle.
+engine's 900 requests/minute throttle.
 
 ---
 
@@ -520,7 +532,7 @@ No `search` block at all. Any export with a business-name column works.
   UNIQUE       9,860 after dedupe  (126 duplicate rows dropped)
   NO WEBSITE   1,204 (enriched via name + location lookup)
   MAPPED       city, full_address, name, phone, state, website
-  THROTTLE     460/min -> ~21 min to submit all 9,860
+  THROTTLE     900/min -> ~11 min to submit all 9,860
 ```
 
 ### 6. Census only, no enrichment

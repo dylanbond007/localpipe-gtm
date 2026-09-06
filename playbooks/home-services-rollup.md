@@ -115,10 +115,10 @@ The arithmetic, exactly as the engine computes it:
 | Keywords | 5 |
 | Locations | 12 |
 | Keyword × location pairs | 60 |
-| `/maps-search` requests after batching | **1** |
-| `limit` (per pair, not total) | 100 |
-| Theoretical max leads scraped | 6,000 |
-| `enrich.max_leads` cap | 500 |
+| `/maps-search` requests (one per keyword, integer limit) | **5** |
+| `limit` per request (total cap, shared across its 12 cities) | 100 |
+| Max leads scraped | 5 × 100 = 500 |
+| `enrich.max_leads` cap | 500 (matches — not binding here) |
 | Billable leads | 500 |
 
 Per-lead credit build-up, using the engine's configured ceiling values:

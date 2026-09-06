@@ -140,7 +140,7 @@ $ python3 engine/lp.py plan jobs/examples/01-austin-plumbers.json
   LOCATIONS    1 — Austin, TX
   FILTERS      {'has_website': True}
   BATCHING     1 keyword x location pairs -> 1 /maps-search request(s)
-  LIMIT        200 per pair
+  LIMIT        200 per request (shared task cap across its pairs)
   MAX LEADS    200
   ENRICH       email, general_email | target: owner | cap 200 leads
   MAX CREDITS  600
@@ -158,7 +158,7 @@ $ python3 engine/lp.py plan jobs/examples/03-metro-sweep-multi-trade.json
   LOCATIONS    9 — Phoenix, AZ, Scottsdale, AZ, Tempe, AZ, Mesa, AZ, Chandler, AZ, Gilbert, AZ, Glendale, AZ, Peoria, AZ (+1 more)
   FILTERS      {'min_rating': 4.0, 'has_website': True}
   BATCHING     45 keyword x location pairs -> 1 /maps-search request(s)
-  LIMIT        all per pair  (Find ALL mode — no cap)
+  LIMIT        all  (Find ALL mode — no cap)
   MAX LEADS    unbounded
   ENRICH       email, general_email | target: owner | cap 2500 leads
   MAX CREDITS  7,500
@@ -189,7 +189,7 @@ $ python3 engine/lp.py plan jobs/warn-demo.json
     ! 'is_claimed' is not a server-side filter and was dropped — use post_filters.is_claimed instead
     ! has_phone:false excludes every listing WITH a phone — dropped
   BATCHING     1 keyword x location pairs -> 1 /maps-search request(s)
-  LIMIT        100 per pair
+  LIMIT        100 per request (shared task cap across its pairs)
   MAX LEADS    100
   ENRICH       email, phone, general_email | target: owner
   MAX CREDITS  1,300
@@ -226,7 +226,7 @@ $ python3 engine/lp.py plan jobs/examples/04-enrich-existing-csv.json
   UNIQUE       2 after dedupe  (1 duplicate rows dropped)
   NO WEBSITE   1 (enriched via name + location lookup)
   MAPPED       city, full_address, name, phone, rating, state, website
-  THROTTLE     460/min -> ~0 min to submit all 2
+  THROTTLE     900/min -> ~0 min to submit all 2
   ENRICH       email, general_email | target: owner
   MAX CREDITS  6
                @ 3 credits/lead — ceiling, not a bill;
@@ -235,7 +235,7 @@ $ python3 engine/lp.py plan jobs/examples/04-enrich-existing-csv.json
 
 `MAPPED` lists the internal field names your headers resolved to, so you can confirm the columns
 you care about were actually recognized. `THROTTLE` estimates submission time at the engine's
-460 requests/minute ceiling — a 10,000-row file takes roughly 22 minutes just to submit.
+900 requests/minute throttle — a 10,000-row file takes roughly 11 minutes just to submit.
 
 **Exit codes:** `0` on success. `1` if the file is missing, is not valid JSON, has neither
 `search.queries`/`search.locations` nor `source.csv`, or names a `source.csv` that does not exist.
@@ -792,7 +792,7 @@ only if you know why.
 |---|---|---|
 | `MAX_QUERIES_PER_REQUEST` | 5 | API ceiling on `query` array length |
 | `MAX_LOCATIONS_PER_REQUEST` | 25 | API ceiling on `location` array length |
-| `RATE_LIMIT_PER_MIN` | 460 | Global submission throttle, held under the 500/min hard cap |
+| `LOCALPIPE_RATE_LIMIT` | 900 | Global submission throttle, held under the 1000/min hard cap |
 | `SUBMIT_CONCURRENCY` | 8 | Worker threads submitting requests |
 | `POLL_CONCURRENCY` | 24 | Worker threads polling. Doubled above 2,000 submissions. Polling is exempt from rate limits |
 | `SCRAPE_PAGE_SIZE` | 5000 | `/get-scrape-results` page size, the documented maximum |

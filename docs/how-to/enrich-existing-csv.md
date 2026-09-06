@@ -188,7 +188,7 @@ python3 engine/lp.py plan jobs/apollo-hvac.json
   UNIQUE       9,884 after dedupe  (131 duplicate rows dropped)
   NO WEBSITE   2,140 (enriched via name + location lookup)
   MAPPED       city, full_address, name, phone, website
-  THROTTLE     460/min -> ~21 min to submit all 9,884
+  THROTTLE     900/min -> ~11 min to submit all 9,884
   ENRICH       email, general_email | target: owner
   MAX CREDITS  29,652
                @ 3 credits/lead — ceiling, not a bill;
@@ -222,7 +222,7 @@ One honest caveat: the ceiling is computed from the unique row count and does **
 rows that `require_website` or `post_filters` will later discard. If you're using those, your true
 ceiling is lower than the number printed.
 
-**`THROTTLE`** — the engine holds itself to 460 submissions/minute. Ten thousand rows takes about
+**`THROTTLE`** — the engine holds itself to 900 submissions/minute. Ten thousand rows takes about
 22 minutes just to submit, before any of them finish processing. Plan for the run to take a while.
 
 ---
@@ -389,7 +389,7 @@ legitimate rows, the fix is more location data in the file, not `dedupe: false` 
 off means paying twice for genuinely identical rows.
 
 **The file is enormous.**
-Above roughly 20,000 rows, expect the submission phase alone to take 45+ minutes at 460/min, and
+Above roughly 20,000 rows, expect the submission phase alone to take 25+ minutes at 900/min, and
 budget accordingly. Nothing breaks, but split the file if you want partial results sooner — each
 run produces its own independent `results.csv`, and you can concatenate them. Always pilot first
 at this size.

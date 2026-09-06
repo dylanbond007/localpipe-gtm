@@ -157,7 +157,7 @@ max_credits      = billable_leads × credits_per_lead
 
 | Situation | `billable_leads` |
 |---|---|
-| Search mode, integer `limit` | `pairs × limit`, where `pairs = resolved queries × locations` |
+| Search mode, integer `limit` | `requests × limit` (the API's `expected_max`), where `requests` = one per keyword after the split |
 | Search mode, integer `limit`, plus `enrich.max_leads` | the smaller of the two |
 | Search mode, `"limit": "all"`, no cap | `None` — genuinely unbounded, the plan prints `unbounded (Find ALL + enrich)` |
 | Search mode, `"limit": "all"`, plus `enrich.max_leads` | `enrich.max_leads` |
@@ -235,22 +235,23 @@ All figures are ceilings at the engine's rates. Actual spend depends on hit rate
 Measured outcome on exactly this spec: 148 owner names, 48 owner emails, 54 business emails —
 about 150 credits of the 600 ceiling.
 
-### 2. The per-pair multiplier — 5 keywords × 10 cities
+### 2. The keyword multiplier — 5 keywords × 10 cities
 
 ```jsonc
 "search": { "queries": [5 trades], "locations": [10 cities], "limit": 300 }
 ```
 
-50 pairs × 300 = 15,000 leads. Nothing in that spec looks large; the multiplier lives in the array
-lengths.
+`limit` is a total cap per `/maps-search` task, not per pair. With an integer limit the engine
+sends one request per keyword, so this is 5 requests × 300 = 1,500 leads. The ten cities share
+each request's 300-lead budget — they do not multiply it. The lever is the keyword count.
 
 | Enrichment | Credits/lead | Ceiling |
 |---|---:|---:|
-| business email only | 1 | 15,000 |
-| owner email | 2 | 30,000 |
-| owner email + business email | 3 | 45,000 |
-| owner email + phone | 12 | 180,000 |
-| all three | 13 | 195,000 |
+| business email only | 1 | 1,500 |
+| owner email | 2 | 3,000 |
+| owner email + business email | 3 | 4,500 |
+| owner email + phone | 12 | 18,000 |
+| all three | 13 | 19,500 |
 
 ### 3. Find ALL with a cap
 
@@ -260,7 +261,7 @@ lengths.
 ```
 
 ```
-  LIMIT        all per pair  (Find ALL mode — no cap)
+  LIMIT        all  (Find ALL mode — no cap)
   MAX LEADS    unbounded
   ENRICH       email, general_email | target: owner | cap 2500 leads
   MAX CREDITS  7,500
@@ -419,7 +420,7 @@ Two situations where a cancelled run still costs money:
 - **`already_terminal` jobs have already run.** `cancel` reports its split
   (`{'cancelled': 1302, 'already_terminal': 3311, ...}`). Anything in `already_terminal` finished
   before your cancel landed, and any of those that found data has been charged. Cancelling early
-  saves more than cancelling late — at 460 submissions a minute, jobs reach terminal state faster
+  saves more than cancelling late — at 900 submissions a minute, jobs reach terminal state faster
   than it feels like they should.
 - **A fresh run directory starts fresh.** The no-double-billing guarantee comes from
   `enrich_jobs.jsonl` inside one run directory. `resume` on that directory re-submits nothing. Point

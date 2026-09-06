@@ -130,7 +130,7 @@ Find ALL mode, so lead volume is genuinely unbounded and the plan says so.
 
 ```
   BATCHING     180 keyword x location pairs -> 4 /maps-search request(s)
-  LIMIT        all per pair  (Find ALL mode — no cap)
+  LIMIT        all  (Find ALL mode — no cap)
   MAX LEADS    unbounded
   ENRICH       disabled (scrape only)
 ```

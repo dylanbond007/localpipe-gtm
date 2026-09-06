@@ -71,7 +71,7 @@ python3 engine/lp.py run jobs/<slug>.json --detach
 python3 engine/lp.py status
 ```
 
-Submission runs at ~460/min, so a 10k file takes ~22 minutes just to submit, then enrichment
+Submission runs at ~900/min, so a 10k file takes ~11 minutes just to submit, then enrichment
 processes server-side. Poll until `[DONE]`. If they want to stop early:
 
 ```bash

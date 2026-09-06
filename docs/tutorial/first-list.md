@@ -162,11 +162,12 @@ that day, which is how lists end up full of hardware stores.
 `"78704"`, a state, or a country. When you use a ZIP you can add `radius_km` to the filters (5 to
 80, default 25); radius does nothing for a named city.
 
-**`search.limit`** is the number of leads to pull **per keyword × location pair**, not in total.
-This trips people up and it is expensive when it does. One keyword and one city here means 1
-pair, so 200 means 200. Five keywords across ten cities with `"limit": 300` would be 50 pairs and
-15,000 leads. Setting `"limit": "all"` turns on Find ALL mode, which pulls every matching listing
-with no cap — powerful, and not what you want on your first run.
+**`search.limit`** is a total cap per `/maps-search` task, shared across its pairs — not per
+pair. One keyword and one city here means 200 means 200. Across several keywords with an integer
+limit the engine sends one request per keyword, so the ceiling is `requests × limit`: five
+keywords at `"limit": 300` is 5 × 300 = 1,500, and the ten cities share each keyword's 300.
+Setting `"limit": "all"` turns on Find ALL mode, which pulls every matching listing with no cap
+— powerful, and not what you want on your first run.
 
 **`search.filters`** are applied by the API, server-side, *before* results come back. That makes
 them free: a lead excluded by a filter never reaches you and never costs an enrichment credit.
@@ -221,7 +222,7 @@ python3 engine/lp.py plan jobs/examples/01-austin-plumbers.json
   LOCATIONS    1 — Austin, TX
   FILTERS      {'has_website': True}
   BATCHING     1 keyword x location pairs -> 1 /maps-search request(s)
-  LIMIT        200 per pair
+  LIMIT        200 per request (shared task cap across its pairs)
   MAX LEADS    200
   ENRICH       email, general_email | target: owner | cap 200 leads
   MAX CREDITS  600
@@ -257,7 +258,7 @@ unremarkable. The point shows up at scale: 7 keywords across 60 cities is 420 pa
 line would read `-> 6 /maps-search request(s)`. Loops send 420. Loops also get rate limited, and
 a rate-limited request is a silently dropped record.
 
-**`LIMIT`** — per pair, restating the trap from the spec.
+**`LIMIT`** — the per-task cap, restating the number from the spec.
 
 **`MAX LEADS`** — pairs × limit. Under Find ALL mode this reads `unbounded`, which is your cue to
 think before launching.

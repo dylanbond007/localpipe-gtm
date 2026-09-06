@@ -46,10 +46,10 @@ Scraping is free. Enrichment is not. The cheapest way to work an unfamiliar mark
 
 ## Before you run any of these
 
-Every play here exceeds 1,000 credits at metro scale, which means the engine will ask for
-explicit approval. Read the ceiling arithmetic in the playbook before you say yes — the
-per-pair multiplier surprises people. Five keywords across ten cities at `limit: 300` is 15,000
-leads, not 300.
+Several plays here exceed 1,000 credits at metro scale, which means the engine will ask for
+explicit approval. Read the ceiling arithmetic in the playbook before you say yes. `limit` is a
+total cap per `/maps-search` task, so the multiplier that matters is the keyword count: with an
+integer limit the engine sends one request per keyword, and the ceiling is `requests × limit`.
 
 And read [compliance](../docs/explanation/compliance.md) before any of this reaches a sending
 tool. The plays that target owner mobiles carry materially more legal risk than the ones that

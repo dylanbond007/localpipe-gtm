@@ -14,7 +14,7 @@ Task-focused, for when you know what you want:
 
 - **[Enrich a CSV you already have](how-to/enrich-existing-csv.md)** — Apollo export, CRM dump,
   purchased list. Skips the scrape entirely.
-- **[Control costs](how-to/control-costs.md)** — caps, pilots, the per-pair multiplier, and the
+- **[Control costs](how-to/control-costs.md)** — caps, pilots, how `limit` sizes a job, and the
   two-phase pattern that censuses a market for free.
 - **[Troubleshooting](how-to/troubleshooting.md)** — every error and its fix.
 

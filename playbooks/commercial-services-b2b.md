@@ -202,35 +202,34 @@ apostrophe is handled for you, so write it the plain way.
 
 ## The ceiling
 
-`limit` is **per keyword × location pair**, never a total. Getting this wrong is the single
-easiest way to order a run ten times larger than you meant to.
+`limit` is a **total cap per `/maps-search` task**, shared across its pairs, never a per-pair
+budget — the API returns `limit_scope: "task"`. The multiplier that matters is the keyword count.
 
-**Facility sweep.** Ten categories against ten cities is 100 pairs. The API caps a single
-request at 5 queries and 25 locations, so the engine chunks ten keywords into two groups of
-five, keeps all ten locations in one group, and submits **2** `/maps-search` requests — not 100.
-At `limit: 25` per pair the theoretical maximum is 100 × 25 = 2,500 leads.
+**Facility sweep.** Ten categories against ten cities is 100 pairs. With an integer `limit` the
+engine sends **one request per keyword** (batching them would let the first keyword drain the
+shared budget), keeping all ten cities in each — so **10** `/maps-search` requests, not 100 and
+not a loop. At `limit: 25` per request the maximum is 10 × 25 = 250 leads.
 
 Enrichment is priced per lead at the engine's ceiling figures: 2 credits for a verified owner or
 decision-maker email, 1 credit for the unverified business email, 0 for the Maps scrape itself,
-which is free on every plan. That is 3 credits per lead. Left uncapped, 2,500 leads would be a
-7,500-credit ceiling. `max_leads: 500` clamps it:
+which is free on every plan. That is 3 credits per lead. 250 leads is a 750-credit ceiling, so
+`max_leads: 500` never binds here — it is a safety belt for when you widen the sweep:
 
 ```
-500 leads × 3 credits/lead = 1,500 credits maximum
+250 leads × 3 credits/lead = 750 credits maximum
 ```
 
-**1,500 is above the 1,000-credit line, so this spec requires an explicit approval before it
-runs.** If you want it to launch without one, drop `max_leads` to 300 and the ceiling falls to
-900. If you want the full 500 and you are willing to lose the generic-inbox fallback, turning off
-`want_general_email` takes you to 2 credits per lead and a 1,000-credit ceiling exactly.
+**750 is under the 1,000-credit line, so this spec launches without a separate approval.** To
+scale it up, raise `limit` (each +100 adds 10 requests × 100 = 1,000 leads and crosses the line),
+or add keywords — every keyword is another full-budget request.
 
-**Property-manager sweep.** Five categories against ten cities is 50 pairs — and because five
-queries and ten locations both fit inside one request's limits, that is a single
-`/maps-search` call covering all 50 pairs. At `limit: 20` the maximum is 1,000 leads.
-`max_leads: 300` at 3 credits/lead gives:
+**Property-manager sweep.** Five categories against ten cities is 50 pairs. With an integer
+`limit` the engine sends one request per keyword — 5 requests, ten cities batched into each. At
+`limit: 20` the maximum is 5 × 20 = 100 leads, so `max_leads: 300` never binds and 3 credits/lead
+gives:
 
 ```
-300 leads × 3 credits/lead = 900 credits maximum
+100 leads × 3 credits/lead = 300 credits maximum
 ```
 
 Under 1,000, so this one launches without a separate approval.

@@ -458,7 +458,7 @@ python3 engine/lp.py resume runs/<run> --detach
   429 rate limit — retry 1/8 in 60s
 ```
 
-**Cause.** You hit the rate limit. The engine throttles all submissions to 460 requests per minute
+**Cause.** You hit the rate limit. The engine throttles all submissions to 900 requests per minute
 against a 500 ceiling, so this should be rare, but a shared account running two jobs at once can
 still trip it.
 
